@@ -210,3 +210,52 @@ func copyTree(src, dst string) error {
 		return out.Close()
 	})
 }
+
+// Rebase moves the attempt's changes onto another commit: the worktree
+// branch is reset to onto and the attempt's diff is re-applied with a
+// three-way merge. Conflicting files are left with conflict markers (for the
+// author's conflict-resolution turn) and returned. Base becomes onto.
+func (w *Worktree) Rebase(ctx context.Context, onto string) ([]string, error) {
+	head, err := w.Commit(ctx, "pre-rebase snapshot")
+	if err != nil {
+		return nil, err
+	}
+	ontoCommit, err := w.repo.RevParse(ctx, onto)
+	if err != nil {
+		return nil, err
+	}
+	patch, err := w.repo.Diff(ctx, w.Base, head)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := w.git(ctx, "reset", "-q", "--hard", ontoCommit); err != nil {
+		return nil, err
+	}
+	w.Base = ontoCommit
+	if strings.TrimSpace(patch) == "" {
+		return nil, nil
+	}
+	_, applyErr := w.repo.g.run(ctx, w.Path, []byte(patch), "--git-dir="+w.GitDir, "--work-tree="+w.Path,
+		"apply", "--3way", "--whitespace=nowarn", "-")
+	if applyErr == nil {
+		return nil, nil
+	}
+	out, err := w.git(ctx, "diff", "--name-only", "-z", "--diff-filter=U")
+	if err != nil {
+		return nil, err
+	}
+	var conflicts []string
+	for _, p := range strings.Split(out, "\x00") {
+		if p != "" {
+			conflicts = append(conflicts, p)
+		}
+	}
+	if len(conflicts) == 0 {
+		return nil, fmt.Errorf("rebase onto %s: %w", ontoCommit, applyErr)
+	}
+	// Clear the unmerged index entries; the files keep their markers.
+	if _, err := w.git(ctx, "reset", "-q"); err != nil {
+		return nil, err
+	}
+	return conflicts, nil
+}

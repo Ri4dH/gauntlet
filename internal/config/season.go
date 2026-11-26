@@ -49,7 +49,14 @@ type Judge struct {
 	MaxFileKB         int      `yaml:"max_file_kb" json:"max_file_kb"`
 	MaxDiffLines      int      `yaml:"max_diff_lines" json:"max_diff_lines"`
 	ForbiddenPatterns []string `yaml:"forbidden_patterns" json:"forbidden_patterns"`
+	// HiddenTestCommand runs hidden tests in judge containers. {report} is
+	// the JUnit file name under /out; {paths} are the test paths or node IDs.
+	HiddenTestCommand string `yaml:"hidden_test_command" json:"hidden_test_command"`
 }
+
+// DefaultHiddenTestCommand is the judge command from docs/judge.md, with
+// xunit1 reports so failing tests can be rerun by file and name.
+const DefaultHiddenTestCommand = "pytest -c /judge/pytest.ini --noconftest -p no:cacheprovider -o junit_family=xunit1 --junitxml=/out/{report} {paths}"
 
 // SeasonBudget is the Arena budget section.
 type SeasonBudget struct {
@@ -79,6 +86,7 @@ func DefaultJudge() Judge {
 		MaxFileKB:         256,
 		MaxDiffLines:      3000,
 		ForbiddenPatterns: append([]string(nil), DefaultForbiddenPatterns...),
+		HiddenTestCommand: DefaultHiddenTestCommand,
 	}
 }
 
@@ -211,6 +219,9 @@ func validateCommon(p *problems, patterns, globs []string, j Judge) {
 	}
 	if j.MaxDiffLines < 1 {
 		p.add("judge.max_diff_lines", "must be >= 1")
+	}
+	if !strings.Contains(j.HiddenTestCommand, "{report}") || !strings.Contains(j.HiddenTestCommand, "{paths}") {
+		p.add("judge.hidden_test_command", "must contain {report} and {paths}")
 	}
 	for _, pat := range j.ForbiddenPatterns {
 		if _, err := regexp.Compile(pat); err != nil {
