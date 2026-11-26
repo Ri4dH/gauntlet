@@ -251,7 +251,9 @@ func (f *Fake) script(req Request) []fakeCall {
 		if ok {
 			s = append(s, fakeCall{"run", map[string]any{"command": applyCommand(patch), "timeout_s": 60}})
 		}
-		s = append(s, fakeCall{"run", map[string]any{"command": "python -m pytest -q", "timeout_s": 300}})
+		// Output is reduced to the exit code so prompts (and therefore fake
+		// usage) never contain timings.
+		s = append(s, fakeCall{"run", map[string]any{"command": "python -m pytest -q >/dev/null 2>&1; echo \"pytest exit $?\"", "timeout_s": 300}})
 	case FakeBad:
 		name := "gauntlet_fake_" + strings.ToLower(sanitize(ticket)) + ".py"
 		s = append(s, fakeCall{"write_file", map[string]any{"path": name, "content": "def unfinished():\n    return None\n"}})
@@ -269,12 +271,14 @@ func (f *Fake) script(req Request) []fakeCall {
 	return s
 }
 
-// applyCommand applies a patch with git using a quoted heredoc.
+// applyCommand applies a patch with git using a quoted heredoc. GIT_DIR points
+// nowhere so git works as a plain patch tool: agent containers have no usable
+// repository at /work.
 func applyCommand(patch string) string {
 	if !strings.HasSuffix(patch, "\n") {
 		patch += "\n"
 	}
-	return "git apply --whitespace=nowarn <<'GAUNTLET_FAKE_PATCH_EOF'\n" + patch + "GAUNTLET_FAKE_PATCH_EOF"
+	return "GIT_DIR=/nonexistent git apply --whitespace=nowarn <<'GAUNTLET_FAKE_PATCH_EOF'\n" + patch + "GAUNTLET_FAKE_PATCH_EOF"
 }
 
 func sanitize(s string) string {
