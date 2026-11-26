@@ -17,10 +17,26 @@ import (
 // fakeRunner evaluates tests as predicates over the exported tree. The
 // hidden command template used with it is "hidden {report} {paths}".
 type fakeRunner struct {
-	mu      sync.Mutex
-	tests   map[string]func(tree string) bool // test ID -> passes?
-	visible func(tree string) bool
-	runs    int
+	mu        sync.Mutex
+	tests     map[string]func(tree string) bool // test ID -> passes?
+	visible   func(tree string) bool
+	runs      int
+	claimRuns []RunSpec
+}
+
+// claimPasses evaluates a fake repro file: every "want <file>: <text>" line
+// must hold in the tree; a file without want lines collects no test.
+func claimPasses(spec RunSpec) bool {
+	data, _ := os.ReadFile(filepath.Join(spec.ClaimDir, "test_claim.py"))
+	for _, line := range strings.Split(string(data), "\n") {
+		if rest, ok := strings.CutPrefix(line, "want "); ok {
+			file, text, _ := strings.Cut(rest, ": ")
+			if !contains(file, text)(spec.Tree) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func (f *fakeRunner) Run(_ context.Context, spec RunSpec) ([]ExecOutcome, error) {
@@ -38,6 +54,11 @@ func (f *fakeRunner) Run(_ context.Context, spec RunSpec) ([]ExecOutcome, error)
 		results := map[string]bool{}
 		for _, q := range fields[2:] {
 			p := strings.Trim(q, "'")
+			if strings.HasPrefix(p, "/judge/claims/") {
+				f.claimRuns = append(f.claimRuns, spec)
+				results[strings.TrimPrefix(p, "/judge/")+"::test_claim"] = claimPasses(spec)
+				continue
+			}
 			rel := strings.TrimPrefix(p, "/judge/")
 			for id, pred := range f.tests {
 				if id == rel || strings.HasPrefix(id, rel+"/") {

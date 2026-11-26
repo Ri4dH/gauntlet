@@ -42,10 +42,25 @@ var toolDefs = map[string]llm.ToolDef{
 		InputSchema: schema(`{"type":"object","properties":{"title":{"type":"string","maxLength":80},"instructions":{"type":"string","maxLength":4000},"files":{"type":"array","items":{"type":"string"}},"acceptance_command":{"type":"string","maxLength":300},"max_price":{"type":"integer","minimum":1}},"required":["title","instructions","files","acceptance_command","max_price"],"additionalProperties":false}`)},
 	"submit": {Name: "submit", Description: "Finish the attempt. The harness commits your changes.",
 		InputSchema: schema(`{"type":"object","properties":{"summary":{"type":"string","maxLength":1000}},"required":["summary"],"additionalProperties":false}`)},
+	"submit_review": {Name: "submit_review", Description: "Finish the review with a verdict, optional line comments and optional bug claims backed by a repro test.",
+		InputSchema: schema(`{"type":"object","properties":{` +
+			`"verdict":{"type":"string","enum":["approve","request_changes"]},` +
+			`"comments":{"type":"array","maxItems":20,"items":{"type":"object","properties":{"path":{"type":"string"},"line":{"type":"integer"},"text":{"type":"string","maxLength":500}},"required":["path","text"]}},` +
+			`"bug_claims":{"type":"array","maxItems":3,"items":{"type":"object","properties":{"title":{"type":"string","maxLength":80},"explanation":{"type":"string","maxLength":1000},"repro_test":{"type":"string","maxLength":6000,"description":"a complete pytest file that fails on this change and passes on a correct implementation"}},"required":["title","explanation","repro_test"]}}` +
+			`},"required":["verdict"]}`)},
 }
 
-// toolsFor returns the tool list a genome gets, in a stable order.
-func toolsFor(g evolution.Genome, host runtime.ToolHost) []llm.ToolDef {
+// toolsFor returns the tool list a genome gets, in a stable order. Review
+// sessions get only inspection tools, run and submit_review.
+func toolsFor(g evolution.Genome, host runtime.ToolHost, review bool) []llm.ToolDef {
+	if review {
+		names := []string{"list_dir", "search", "read_file", "run", "submit_review"}
+		out := make([]llm.ToolDef, len(names))
+		for i, n := range names {
+			out[i] = toolDefs[n]
+		}
+		return out
+	}
 	names := []string{"list_dir", "search", "read_file", "write_file", "edit_file", "run"}
 	if g.Traits.Planning != "none" {
 		names = append(names, "plan")
@@ -81,6 +96,7 @@ type outcome struct {
 	isError   bool
 	submitted bool
 	summary   string
+	final     json.RawMessage
 }
 
 var fileNameRe = regexp.MustCompile(`[A-Za-z0-9_.-]+/|[A-Za-z0-9_-]+\.[A-Za-z0-9]+`)
@@ -189,6 +205,9 @@ func (r *Runtime) dispatchTool(ctx context.Context, a *attempt, u llm.Block) (ou
 			return outcome{}, err
 		}
 		isTest := runtime.MatchesTestCommand(in.Command, r.opts.TestCommandPatterns)
+		if a.spec.Mode == runtime.ModeReview && !isTest {
+			return outcome{}, toolErrf("reviewers may only run the visible tests (commands matching %v)", r.opts.TestCommandPatterns)
+		}
 		kind := runtime.KindRun
 		if isTest {
 			kind = runtime.KindTest
@@ -198,7 +217,7 @@ func (r *Runtime) dispatchTool(ctx context.Context, a *attempt, u llm.Block) (ou
 		if err != nil {
 			return outcome{}, err
 		}
-		if isTest {
+		if isTest && a.spec.Mode != runtime.ModeReview {
 			d, err := a.spec.Workspace.Diff(ctx)
 			if err != nil {
 				return outcome{}, fmt.Errorf("diff after test run: %w", err)
@@ -247,6 +266,19 @@ func (r *Runtime) dispatchTool(ctx context.Context, a *attempt, u llm.Block) (ou
 
 	case "submit":
 		return r.submit(ctx, a, u)
+
+	case "submit_review":
+		var in struct {
+			Verdict string `json:"verdict"`
+		}
+		if err := json.Unmarshal(u.Input, &in); err != nil {
+			return outcome{}, toolErrf("submit_review needs a JSON object: %v", err)
+		}
+		if in.Verdict != "approve" && in.Verdict != "request_changes" {
+			return outcome{}, toolErrf("verdict must be approve or request_changes")
+		}
+		a.progress(ctx, runtime.KindSubmit, "submit review: "+in.Verdict)
+		return outcome{text: "Review submitted.", submitted: true, final: append(json.RawMessage(nil), u.Input...)}, nil
 	}
 	return outcome{}, toolErrf("unknown tool %q", u.ToolName)
 }

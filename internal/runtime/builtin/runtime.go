@@ -92,13 +92,21 @@ func (r *Runtime) Run(ctx context.Context, spec runtime.AttemptSpec, sink runtim
 		st = &state{}
 	}
 	sess.Data = st
-	a := &attempt{spec: spec, st: st, fs: fs, sink: sink, tools: toolsFor(spec.Genome, spec.Tools)}
+	review := spec.Mode == runtime.ModeReview
+	a := &attempt{spec: spec, st: st, fs: fs, sink: sink, tools: toolsFor(spec.Genome, spec.Tools, review)}
 	client := r.opts.Clients(spec)
 	system := SystemPrompt(spec.Genome, r.opts.ProtectedGlobs, spec.Tools != nil)
+	if review {
+		system = ReviewPrompt(spec.Genome)
+	}
 
 	msgs := sess.Messages
 	if len(msgs) == 0 {
-		msgs = []llm.Message{userText(FirstMessage(spec.Ticket, r.opts.AgentTestCommand, spec.Budget))}
+		first := FirstMessage(spec.Ticket, r.opts.AgentTestCommand, spec.Budget)
+		if review {
+			first = ReviewMessage(spec.Ticket, r.opts.AgentTestCommand, spec.ReviewContext)
+		}
+		msgs = []llm.Message{userText(first)}
 	} else if len(spec.Feedback) > 0 {
 		a.progress(ctx, runtime.KindRevise, "revise: "+spec.Feedback[0].Kind+" feedback")
 		msgs = appendUser(msgs, llm.TextBlock(FeedbackMessage(spec.Feedback)))
@@ -156,7 +164,7 @@ func (r *Runtime) Run(ctx context.Context, spec runtime.AttemptSpec, sink runtim
 			return result(runtime.AttemptResult{FailReason: runtime.FailRuntimeError})
 		}
 		if done != nil {
-			return result(runtime.AttemptResult{Submitted: true, Summary: done.summary})
+			return result(runtime.AttemptResult{Submitted: true, Summary: done.summary, Final: done.final})
 		}
 	}
 	return result(runtime.AttemptResult{FailReason: runtime.FailNoSubmission})

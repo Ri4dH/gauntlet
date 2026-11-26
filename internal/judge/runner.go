@@ -22,6 +22,11 @@ type Exec struct {
 type RunSpec struct {
 	Tree  string // host directory mounted read-only at /work
 	Execs []Exec
+	// NoHidden leaves the hidden tests out of the container (claim runs).
+	NoHidden bool
+	// ClaimDir, if set, is mounted read-only at /judge/claims/<ClaimID>.
+	ClaimDir string
+	ClaimID  string
 }
 
 // ExecOutcome is the result of one Exec. Report is nil if the file is missing.
@@ -61,8 +66,13 @@ func (cr *ContainerRunner) Run(ctx context.Context, spec RunSpec) ([]ExecOutcome
 	defer os.RemoveAll(outDir)
 	mounts := []sandbox.Mount{
 		{Source: spec.Tree, Target: "/work", ReadOnly: true},
-		{Source: cr.HiddenDir, Target: "/judge/tests", ReadOnly: true},
 		{Source: outDir, Target: "/out"},
+	}
+	if !spec.NoHidden {
+		mounts = append(mounts, sandbox.Mount{Source: cr.HiddenDir, Target: "/judge/tests", ReadOnly: true})
+	}
+	if spec.ClaimDir != "" {
+		mounts = append(mounts, sandbox.Mount{Source: spec.ClaimDir, Target: "/judge/claims/" + spec.ClaimID, ReadOnly: true})
 	}
 	if cr.PytestIni != "" {
 		mounts = append(mounts, sandbox.Mount{Source: cr.PytestIni, Target: "/judge/pytest.ini", ReadOnly: true})

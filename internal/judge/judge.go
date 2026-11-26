@@ -51,6 +51,9 @@ type Options struct {
 	BaseRate      int64
 	// Branch is the integration branch (default "main").
 	Branch string
+	// Reference resolves the reference implementation used to verify bug
+	// claims (Arena). Nil disables claim verification.
+	Reference ReferenceSource
 }
 
 // Attempt is the judge's view of a submitted attempt.

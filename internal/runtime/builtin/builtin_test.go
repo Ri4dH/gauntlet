@@ -329,3 +329,37 @@ func TestSliceLines(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestReviewModeIsReadOnlyAndEndsWithSubmitReview(t *testing.T) {
+	spec, root := setup(t)
+	spec.Mode = runtime.ModeReview
+	spec.ReviewContext = "The author's diff:\n" + runtime.WrapUntrusted("+    return a + b")
+	res, c := run(t, spec,
+		call{"write_file", map[string]any{"path": "x.py", "content": "x"}},
+		call{"list_dir", map[string]any{}},
+		call{"run", map[string]any{"command": "rm -rf calc.py"}},
+		call{"run", map[string]any{"command": "sh tests/check.sh"}},
+		call{"submit_review", map[string]any{"verdict": "lgtm"}},
+		call{"submit_review", map[string]any{"verdict": "request_changes", "bug_claims": []any{}}})
+	if !res.Submitted || !strings.Contains(string(res.Final), "request_changes") {
+		t.Fatalf("result = %+v", res)
+	}
+	var names []string
+	for _, td := range c.reqs[0].Tools {
+		names = append(names, td.Name)
+	}
+	if strings.Join(names, ",") != "list_dir,search,read_file,run,submit_review" {
+		t.Errorf("review tools = %v", names)
+	}
+	rs := c.results()
+	if !rs[0].IsError || !rs[2].IsError || rs[3].IsError || !rs[4].IsError {
+		t.Fatalf("results = %+v", rs)
+	}
+	if _, err := os.Stat(filepath.Join(root, "calc.py")); err != nil {
+		t.Fatal("a reviewer command modified the tree")
+	}
+	if !strings.Contains(c.reqs[0].System, "reviewing another agent's change") ||
+		!strings.Contains(c.reqs[0].Messages[0].Content[0].Text, "<untrusted_agent_content>") {
+		t.Error("review prompt or context missing")
+	}
+}

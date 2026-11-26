@@ -4,6 +4,7 @@ package runtime
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 
 	"gauntlet/internal/evolution"
@@ -86,7 +87,19 @@ type AttemptSpec struct {
 	// Session continues an earlier Run of the same attempt (revise turns).
 	// Nil on the first turn.
 	Session *Session
+	// Mode is ModeAttempt (default) or ModeReview. A review session is
+	// read-only: inspection tools, visible tests only, and submit_review.
+	Mode string
+	// ReviewContext is the extra first-message text of a review session:
+	// the author's diff (already wrapped as untrusted) and visible results.
+	ReviewContext string
 }
+
+// Session modes.
+const (
+	ModeAttempt = ""
+	ModeReview  = "review"
+)
 
 // Session is the state a runtime carries between Run calls of one attempt:
 // the conversation and runtime-specific trait state.
@@ -114,6 +127,9 @@ type AttemptResult struct {
 	// TestFirst reports whether a test file was written before the first
 	// source edit (a metric for the test_first trait).
 	TestFirst bool
+	// Final is the raw input of the terminal tool of a review session
+	// (submit_review).
+	Final json.RawMessage
 }
 
 // ProgressSink receives one entry per agent step (it becomes AttemptProgress).
@@ -162,4 +178,9 @@ func MatchesTestCommand(cmd string, patterns []string) bool {
 		}
 	}
 	return false
+}
+
+// ReviewBudgetKey is the meter budget key of a review session.
+func ReviewBudgetKey(attemptID, reviewerID string) string {
+	return "review:" + attemptID + ":" + reviewerID
 }

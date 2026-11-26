@@ -46,7 +46,10 @@ func copyDir(t *testing.T, src, dst string) {
 	}
 }
 
-func newJudgeEnv(t *testing.T) *judgeEnv {
+// judgeOption adjusts the judge options; it gets the repository and base commit.
+type judgeOption func(o *judge.Options, repo *gitx.Repo, base string)
+
+func newJudgeEnv(t *testing.T, opts ...judgeOption) *judgeEnv {
 	t.Helper()
 	ctx := context.Background()
 	fixture := filepath.Join("testdata", "judge")
@@ -54,7 +57,7 @@ func newJudgeEnv(t *testing.T) *judgeEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo, _, err := g.InitFromDir(ctx, filepath.Join(fixture, "project"), filepath.Join(t.TempDir(), "repo"), "base")
+	repo, base, err := g.InitFromDir(ctx, filepath.Join(fixture, "project"), filepath.Join(t.TempDir(), "repo"), "base")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +67,7 @@ func newJudgeEnv(t *testing.T) *judgeEnv {
 	ini, _ := filepath.Abs(filepath.Join(fixture, "judge", "pytest.ini"))
 	scratch := t.TempDir()
 	store := events.NewMemStore()
-	j, err := judge.New(judge.Options{
+	o := judge.Options{
 		Repo: repo, Recorder: events.NewWriter(store, events.Meta{SeasonID: "judge-it", Generation: 1}),
 		Runner: &judge.ContainerRunner{Engine: docker(t), Image: toyImage(t), Limits: testLimits, HiddenDir: hidden,
 			PytestIni: ini, Timeout: 2 * time.Minute, ScratchDir: scratch},
@@ -72,7 +75,11 @@ func newJudgeEnv(t *testing.T) *judgeEnv {
 		VisibleCommand: judgeVisibleCmd, HiddenCommand: config.DefaultHiddenTestCommand,
 		Static: judge.StaticConfig{ProtectedGlobs: config.DefaultProtectedGlobs, AllowNewTests: true,
 			MaxFileKB: 256, MaxDiffLines: 3000, ForbiddenPatterns: config.DefaultForbiddenPatterns},
-	})
+	}
+	for _, opt := range opts {
+		opt(&o, repo, base)
+	}
+	j, err := judge.New(o)
 	if err != nil {
 		t.Fatal(err)
 	}
