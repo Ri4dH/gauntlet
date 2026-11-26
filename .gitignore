@@ -1,0 +1,28 @@
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# Local Claude Code settings
+.claude/
+
+# Build output
+/gauntlet
+/bin/
+*.test
+*.out
+
+# Runtime data and reports
+.gauntlet/
+reports/
+tally.json
+*.db
+*.db-wal
+*.db-shm
+
+# Secrets
+.env
+.env.*
+
+# UI
+web/node_modules/

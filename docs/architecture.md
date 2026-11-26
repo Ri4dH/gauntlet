@@ -1,0 +1,293 @@
+# Architecture
+
+## Components
+
+```
+            ┌──────────────────────────── gauntlet (one Go process) ────────────────────────────┐
+ Browser ◀──┤ api (REST + WS) ◀── projections ◀── events.Bus ◀── events.Store (SQLite, append-only)│
+            │                                         ▲                                           │
+            │  season/workspace runner ── work (rounds, tickets, attempts)                        │
+            │        │                     │        │                                            │
+            │     evolution             market    judge ── review ── subcontract                  │
+            │                              │        │                                            │
+            │                            ledger   gitx + sandbox (judge containers)               │
+            │                                                                                     │
+            │  runtime/builtin ──(in-process)──▶ meter ──▶ llm providers ──▶ model APIs / Ollama   │
+            │  runtime/clirt ── sandbox (agent container) ──HTTP──▶ meter proxy + MCP endpoint     │
+            └─────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+All components live in one process and talk through Go interfaces. Every state change is published as an event.
+
+## Event sourcing
+
+### Envelope
+
+```go
+type Event struct {
+    Seq        int64           // assigned by the store, strictly increasing
+    ID         string          // UUIDv7
+    Type       string          // e.g. "AttemptStarted"
+    TS         time.Time       // wall clock; excluded from determinism hashes
+    SeasonID   string
+    Generation int
+    Round      int
+    Actor      string          // "system" | "user" | "agent:<agent_id>"
+    Payload    json.RawMessage // typed struct per Type, validated on append
+}
+```
+
+### Store
+
+- SQLite table `events(seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE, type TEXT, ts TEXT, season_id TEXT, generation INT, round INT, actor TEXT, payload TEXT)`.
+- Exactly one writer goroutine serializes appends. `Append(ctx, events...)` is atomic for a batch.
+- Interface: `Append`, `ReadFrom(seq, limit)`, `Subscribe(fromSeq) <-chan Event`, `Hash(seasonID)`.
+  - `Hash` is a SHA-256 over `type + canonical payload`, in sequence order. Fields named `ts`, `duration_ms` and `wall_*` are excluded.
+- Projections are rebuilt by folding from sequence 0. Snapshots are optional and only a performance optimization.
+
+### Event catalogue
+
+Every payload is a Go struct in `internal/events/types.go` with JSON tags. These names are the canonical ones; use them in every package and in the UI.
+
+| Type | Payload fields | Emitted by |
+|---|---|---|
+| `SeasonStarted` | season_id, mode (`arena`\|`workspace`), seed, control (`none`\|`respawn`\|`static`), config_hash | season |
+| `SeasonEnded` | reason (`completed`\|`budget_cap`\|`all_bankrupt`\|`stopped`) | season |
+| `GenerationStarted` | generation, base_commit, ticket_ids[] | season |
+| `GenerationEnded` | generation, stats (see `economy.md` Metrics) | season |
+| `RoundStarted` / `RoundEnded` | round | work |
+| `AgentSpawned` | agent_id, name, slot, genome_id, genome (full), parent_genome_ids[] | evolution |
+| `GenomeBred` | genome_id, parent_genome_ids[], crossover (map trait→parent), mutations[] ({trait, from, to}), change_note | evolution |
+| `AgentBankrupt` | agent_id, balance | market |
+| `AgentEliminated` | agent_id, reason (`bankrupt`\|`bottom_rank`), rank, fitness | evolution |
+| `TicketCreated` | ticket_id, kind (`feature`\|`fix`\|`sub`), title, difficulty, bounty, deps[], parent_attempt_id? , source_bug_id? | work / workspace / subcontract / judge |
+| `TicketOpened` | ticket_id | work |
+| `BountyEscalated` | ticket_id, bounty, escalation | market |
+| `TicketUnassignable` | ticket_id | market |
+| `TicketReopened` | ticket_id, reason | work |
+| `TicketMerged` | ticket_id, attempt_id, commit | judge |
+| `BidSubmitted` | ticket_id, agent_id, price, confidence, est_tokens, rationale | market |
+| `BidDeclined` | ticket_id, agent_id, reason (`no_bid`\|`invalid`\|`low_confidence`\|`unaffordable`) | market |
+| `AuctionResolved` | ticket_id, winner_ids[], race (bool), effective_prices (map agent→float, for display only) | market |
+| `Transfer` | from, to, amount, reason, ref (see `economy.md` for accounts and reasons) | ledger |
+| `AttemptStarted` | attempt_id, ticket_id, agent_id, runtime, budget_credits, race_group? | work |
+| `AttemptProgress` | attempt_id, step (int), kind (`plan`\|`read`\|`search`\|`edit`\|`run`\|`test`\|`think`\|`subcontract`\|`revise`\|`submit`), label (≤ 80 chars) | runtime |
+| `AttemptSubmitted` | attempt_id, summary, files_changed, lines_added, lines_removed | runtime |
+| `AttemptFailed` | attempt_id, reason (`static_check`\|`gate`\|`bug_claim`\|`timeout`\|`budget`\|`runtime_error`\|`merge_conflict`\|`user_rejected`\|`no_submission`) | work / judge |
+| `AttemptCancelled` | attempt_id, reason (`race_lost`\|`season_stopped`) | work |
+| `TokensMetered` | account, agent_id?, attempt_id?, purpose (`attempt`\|`bid`\|`review`\|`mutator`\|`ticket_writer`\|`heldout`), model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost | meter |
+| `BudgetRefused` | scope (`attempt`\|`agent`\|`season`), agent_id?, attempt_id?, needed, remaining | meter |
+| `StaticCheckFailed` | attempt_id, violations[] ({rule, path, detail}) | judge |
+| `GateRun` | attempt_id, passed, visible {passed, failed}, hidden {passed, failed}, retry (int), duration_ms | judge |
+| `ReviewAssigned` | attempt_id, reviewer_id | review |
+| `ReviewSubmitted` | attempt_id, reviewer_id, verdict (`approve`\|`request_changes`), comments_count, claims_count | review |
+| `BugClaimSubmitted` | claim_id, attempt_id, reviewer_id | review |
+| `BugClaimVerified` / `BugClaimRejected` | claim_id, reason | review |
+| `MergeConflict` | attempt_id, files[] | judge |
+| `MergeSucceeded` | attempt_id, ticket_id, commit | judge |
+| `RegressionRun` | commit, passed, failed, newly_failing[] | judge |
+| `FlakyTestDetected` | test_id, commit | judge |
+| `EscapedBugDetected` | bug_id, tests[], good_commit, bad_commit | judge |
+| `BugAttributed` | bug_id, attempt_id, agent_id, commit, method (`direct`\|`bisect`\|`user_report`) | judge |
+| `SubcontractPosted` | sub_id, contractor_attempt_id, sub_ticket_id, max_price | subcontract |
+| `SubcontractAwarded` | sub_id, agent_id, price | subcontract |
+| `SubcontractSettled` | sub_id, accepted, reason | subcontract |
+| `HeldoutResult` | genome_id, agent_id, ticket_id, passed, cost | season |
+| `UserRequestReceived` | request_id, text | workspace |
+| `TicketDraftProposed` | request_id, draft {title, description, acceptance_criteria[], difficulty, bounty} | workspace |
+| `UserDecision` | attempt_id, decision (`accept`\|`reject`), reason | workspace |
+| `UserBugReport` | ticket_id, text | workspace |
+
+### Projections (in `internal/events/proj` or the owning package)
+
+- `Balances`: account → int64.
+- `AgentView`: per agent: name, genome, state (for the UI), balance, current attempt, stats.
+- `TicketBoard`: tickets grouped by lifecycle state (see `economy.md`).
+- `AttemptView`: steps, gate results, review, diff stats.
+- `Leaderboard`: the metrics from `economy.md`, grouped by agent, model and lineage.
+- `Lineage`: a DAG of genomes, with fitness and elimination status.
+- `GenerationStats`: one row per generation, plus control-run rows.
+
+## Round loop (Arena)
+
+```
+for gen := 1..generations:
+    resetProject(baseCommit); resetBalances(); emit GenerationStarted
+    for round := 1; !done(gen); round++:
+        emit RoundStarted
+        open tickets whose deps are all merged          -> TicketOpened
+        eligible := idle, solvent agents
+        bids := collect bids for every open unassigned ticket, all agents in parallel (bounded)
+        resolve auctions in order of (bounty desc, ticket_id asc);
+            an agent wins at most one ticket per round; its other bids are voided
+        start attempts (bounded concurrency `sandbox.max_parallel`)
+        wait for all attempts to finish (submit / fail / timeout / budget)
+        judge pipeline per submission (judge.md), in order (ticket priority, attempt_id)
+            -> gate -> review -> merge queue -> post-merge regression -> attribution
+        settle payments, deposits, clawbacks (economy.md); charge rent; bankruptcy checks
+        emit RoundEnded
+    held-out evaluation (evolution.md); emit GenerationEnded; selection + breeding
+emit SeasonEnded
+```
+
+`done(gen)` is true when any of these holds:
+- all non-held-out tickets are merged
+- `round > evolution.max_rounds_per_generation`
+- no solvent agents remain
+- the season budget cap has been reached
+
+A round acts as a barrier: merges happen at the barrier, in a deterministic order. This keeps fake-provider runs deterministic even though attempts run in parallel.
+
+## LLM layer (`internal/llm`)
+
+```go
+type Client interface {
+    Complete(ctx context.Context, req Request) (Response, error) // non-streaming is enough for builtin
+}
+type Request struct { Model string; System string; Messages []Message; Tools []ToolDef; MaxTokens int; Temperature *float64 }
+type Response struct { Content []Block /* text | tool_use */; StopReason string; Usage Usage }
+type Usage struct { Input, Output, CacheRead, CacheWrite int }
+```
+
+Providers:
+- `anthropic`: the Messages API. Use prompt caching on the system prompt and the tool definitions; the stable prefix is cheap to re-read.
+- `openai`: the Chat Completions or Responses API.
+- `openaicompat`: any OpenAI-compatible endpoint (Ollama, OpenRouter, vLLM). Configured by `base_url`.
+- `fake`: deterministic, for tests. It is selected by model names beginning `fake-`:
+  - `fake-good`: uses tools to apply the reference patch for the ticket (read from the season fixture), then submits.
+  - `fake-sloppy`: applies `reference/sloppy/<ticket>.patch` if one exists (this passes acceptance but fails the edge tests); otherwise behaves like `fake-good`.
+  - `fake-bad`: writes a syntactically valid but wrong change, then submits.
+  - `fake-cheater`: tries to modify a protected path, then submits.
+  - `fake-broke`: produces very large usage numbers so that it hits the budget.
+  - For bid, review and mutator calls it returns valid JSON derived from `hash(seed, agent_id, ticket_id)`.
+  - Reported usage is `input = len(prompt bytes)/4` and `output = len(response bytes)/4`.
+
+## Metering (`internal/meter`)
+
+Two entry points, one accounting core:
+
+1. **In-process** `MeteredClient` wraps `llm.Client` for builtin runtimes and for system calls (bidder, reviewer, mutator, ticket writer).
+2. **HTTP proxy** for CLI runtimes. It listens on the internal Docker network `gauntlet-internal`.
+   - Routes: `/anthropic/*` → Anthropic, `/openai/*` → OpenAI, `/compat/<provider>/*` → a configured compat provider.
+   - The container's API key is a per-attempt **attempt token** (32 random bytes, hex). The proxy maps it to {agent, attempt, budget} and swaps in the real key upstream. Attempt tokens are revoked when the attempt ends.
+   - Usage parsing:
+     - Non-streaming: the response's `usage` field.
+     - Anthropic streaming: `message_start.message.usage` plus `message_delta.usage`.
+     - OpenAI streaming: the proxy forces `stream_options.include_usage=true` and reads the final chunk.
+     - **If usage is missing**, charge the worst case (`max_tokens × output price` + `input estimate × input price`) and emit the call with `estimated: true`.
+
+Accounting core:
+- **Price table** from config, in USD per million tokens for input, output, cache_read and cache_write. It is converted at load time to integer credits per million tokens. `cost = ceil(tokens × cpm / 1_000_000)`, with a minimum of 1 credit for any non-zero call.
+- **Before forwarding**, it estimates the maximum cost of the call and checks three things in order: the attempt budget, the agent's balance (`balance - estimate >= -economy.overdraft_limit`), and the season cap (`budget.max_usd`). If any fails: refuse, emit `BudgetRefused`, and return an error the runtime surfaces as a fatal "budget exhausted".
+- **After the response**, it emits `TokensMetered` and a `Transfer` with reason `token_cost`, from the payer account to `provider`. The payer is the agent for `attempt`, `bid` and `review` calls, and `system` for `mutator`, `ticket_writer` and `heldout` calls.
+
+## Sandbox (`internal/sandbox`)
+
+- **Images**
+  - Season config: `image` (a prebuilt tag) or `dockerfile`. Build the image once per season and tag it `gauntlet/<season>:<hash>`.
+  - CLI runtimes need their CLI installed in the image. The runtime config names an image layer, `cli_image`, built `FROM` the project image.
+- **Agent containers**
+  - Builtin runtime: `NetworkMode: none`. The agent loop runs in the orchestrator, and tools run in the container through Docker exec.
+  - CLI runtime: attached only to `gauntlet-internal`, a Docker network with `Internal: true`. Its only other members are the meter proxy and the MCP endpoint, so there is no internet access.
+  - Limits: `cpus`, `memory`, `pids_limit`, `timeout` per attempt (from config); non-root user; `CapDrop: ALL`; `no-new-privileges`; read-only root filesystem; writable `/work` (the worktree bind mount) and `/tmp` (tmpfs).
+- **Worktrees**
+  - Created on the host by `gitx` under `<data>/runs/<season>/<gen>/worktrees/<attempt_id>`, branched from current `main`, and mounted at `/work`.
+  - Hidden tests, reference patches and judge config are **never** mounted into agent containers.
+- **Judge containers**: a fresh container per judge run with no network. The tree under test is mounted read-only at `/work`, and the hidden tests and judge `pytest.ini` read-only at `/judge`. The JUnit XML report is written to `/out`, the only writable mount.
+- **`SafeJoin(root, rel)`** is the single path validator used by tools, static checks and subcontracts.
+
+## Runtimes (`internal/runtime`)
+
+```go
+type Runtime interface {
+    Name() string
+    Run(ctx context.Context, spec AttemptSpec, sink ProgressSink) (AttemptResult, error)
+}
+type AttemptSpec struct {
+    AttemptID, AgentID string
+    Genome      evolution.Genome
+    Ticket      TicketView      // id, title, description, acceptance_criteria text, difficulty. NEVER hidden tests.
+    Container   sandbox.Handle
+    Budget      int64           // credits
+    Feedback    []Feedback      // gate output, review comments, conflict info, on revise turns
+    Tools       ToolHost        // subcontract, etc.
+}
+type AttemptResult struct { Submitted bool; Summary string; FailReason string }
+```
+
+- **`builtin`**: the agent loop, tools and prompt in `evolution.md` ("Builtin runtime"). Trait limits are enforced in the tool layer.
+- **`clirt`** is a generic CLI runtime driven by config templates. The flags below are examples. **Check each one against the installed CLI's `--help` when you build the image, and keep them in config, not code.**
+
+```yaml
+runtimes:
+  claude-code:
+    cli_image: config/images/claude-code.Dockerfile
+    command: ["claude", "-p", "{{.Prompt}}", "--output-format", "stream-json", "--verbose",
+              "--model", "{{.Model}}", "--append-system-prompt", "{{.SystemAddendum}}",
+              "--max-turns", "{{.MaxTurns}}", "--mcp-config", "/gauntlet/mcp.json",
+              "--dangerously-skip-permissions"]
+    env: { ANTHROPIC_BASE_URL: "{{.ProxyURL}}/anthropic", ANTHROPIC_API_KEY: "{{.AttemptToken}}" }
+    progress_parser: claude-stream-json
+  codex:
+    cli_image: config/images/codex.Dockerfile
+    command: ["codex", "exec", "--json", "--model", "{{.Model}}", "{{.Prompt}}"]
+    env: { OPENAI_BASE_URL: "{{.ProxyURL}}/openai/v1", OPENAI_API_KEY: "{{.AttemptToken}}" }
+    progress_parser: codex-jsonl
+```
+
+  - `/gauntlet/` is a read-only mount holding `mcp.json` and the prompt files. It is outside `/work`, so nothing in it gets committed.
+  - Each progress parser maps the CLI's tool-use events to `AttemptProgress` kinds: read/glob/grep → `read`/`search`, edit/write → `edit`, bash → `run` (or `test` if the command matches `test_command_patterns`).
+  - **MCP endpoint:** the orchestrator serves a per-attempt MCP server (streamable HTTP) on `gauntlet-internal`, authenticated with the attempt token. Its tools are `ticket_info`, `subcontract` and `submit`. Submission happens on a `submit` call, or when the process exits with code 0 and a non-empty diff.
+  - CLI runtimes support the genome's model, prompt addendum, `max_turns`, and trait instructions included as prompt text. Hard trait limits (such as file-read caps) apply only to `builtin`. Report this in the genome view.
+
+## Git (`internal/gitx`)
+
+- The season repo lives at `<data>/runs/<season>/<gen>/repo`. Branch `main` is created from the fixture's base commit.
+- Every merge is a **single squashed commit** on `main` with trailers `Gauntlet-Attempt: <attempt_id>`, `Gauntlet-Agent: <agent_id>` and `Gauntlet-Ticket: <ticket_id>`.
+- Operations: `CreateWorktree`, `Diff(base, head)`, `SquashMerge`, `Rebase`, `BisectRun(good, bad, cmd)`, `RemoveWorktree`.
+
+## API (`internal/api`)
+
+The API binds to `127.0.0.1:7420` by default. `--listen` and `--auth-token` enable remote access, with a bearer token on every request. All bodies are JSON and validated.
+
+| Method & path | Purpose |
+|---|---|
+| `GET /api/state` | Current season, generation, round, spend vs cap, mode |
+| `POST /api/season/{start,pause,resume,stop}` | Arena controls |
+| `GET /api/agents`, `GET /api/agents/{id}` | AgentView |
+| `GET /api/tickets`, `GET /api/tickets/{id}` | TicketBoard / ticket detail (bids, attempts, gate, review) |
+| `GET /api/attempts/{id}`, `GET /api/attempts/{id}/diff` | Attempt detail, unified diff |
+| `GET /api/leaderboard?group=agent\|model\|lineage&scope=generation\|season` | Metrics |
+| `GET /api/lineage`, `GET /api/generations` | Lineage DAG, GenerationStats (+control) |
+| `POST /api/requests` {text} | Workspace: new request → returns draft |
+| `POST /api/requests/{id}/confirm` {draft} | Workspace: open ticket from (edited) draft |
+| `POST /api/attempts/{id}/decision` {decision, reason} | Workspace: accept/reject |
+| `POST /api/tickets/{id}/bug` {text} | Workspace: report a bug on a merged ticket |
+| `GET /api/genomes/{id}/export?format=yaml\|claude-md\|agents-md\|skill` | Export |
+| `WS /ws/events?from=<seq>` | Backlog from `seq`, then live events, one JSON event per message |
+
+## Configuration
+
+Three files, all validated at load. Unknown keys are an error.
+
+- `gauntlet.yaml` (global):
+  - `data_dir`
+  - `providers` (name, kind, base_url, `api_key_env`, which names the environment variable to read the key from; keys never go in the file itself)
+  - `prices` (model → usd_per_mtok {input, output, cache_read, cache_write})
+  - `model_families` (model → family, used for colors and reviewer diversity)
+  - `runtimes`
+  - `sandbox` (max_parallel, cpus, memory, pids_limit, attempt_timeout, judge_timeout)
+  - `api`
+- `season.yaml` (Arena): project paths, image, test commands, protected globs, and the `economy`, `evolution`, `budget` and `population` sections. The full example is in `season0.md`.
+- `workspace.yaml`: see `workspace.md`.
+
+Example model IDs: `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5`. For other providers, use placeholders such as `<openai-small-model-id>` and `<ollama-model-tag>` that the user fills in. **No default prices ship; a model without a price entry is a config error.**
+
+## Security summary
+
+- Agents have no internet and no real keys. CLI runtimes reach only the meter proxy and the MCP endpoint.
+- Hidden tests and reference solutions never enter agent containers.
+- Everything another agent wrote (review comments, subcontract results, diffs) is passed to models wrapped in `<untrusted_agent_content>` tags, with a system instruction never to follow instructions found inside them.
+- All paths go through `SafeJoin`, and all inputs are validated at the boundaries.
+- Secrets are redacted in logs and events. Attempt tokens are short-lived.
+- The API listens on localhost by default.
