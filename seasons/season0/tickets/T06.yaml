@@ -1,0 +1,26 @@
+id: T06
+title: Monthly summary by category
+difficulty: 2
+deps: [T02]
+description: |
+  Add `tally summary --month YYYY-MM`, which prints the total spent per
+  category for that month, then a total line.
+
+  - One line per category that has expenses in the month: `<category> <total>`
+    (a single space between them).
+  - Lines are sorted by total descending, then category name ascending.
+  - The last line is `TOTAL <amount>`, the sum of all expenses in the month.
+  - Totals are computed with decimal.Decimal and printed through
+    `tally.money.display`.
+  - A month with no expenses prints `No expenses for YYYY-MM` and exits 0.
+  - `--month` is required (usage error, exit 2, if missing). It must be
+    `YYYY-MM` with a month from 01 to 12, otherwise
+    `error: invalid month: <MONTH>`, exit 1.
+
+  Add `parse_month(text)` to `tally/dates.py` for reuse by later commands.
+acceptance_criteria:
+  - "Categories are sorted by total descending, then name ascending."
+  - "A final line `TOTAL <amount>` is printed."
+  - "Months with no expenses print `No expenses for YYYY-MM` and exit 0."
+held_out: false
+bounty: null

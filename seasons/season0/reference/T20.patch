@@ -1,0 +1,109 @@
+diff --git a/tally/cli.py b/tally/cli.py
+index 6a78cbe..898a41c 100644
+--- a/tally/cli.py
++++ b/tally/cli.py
+@@ -6,7 +6,7 @@ import os
+ import pkgutil
+ import sys
+ 
+-from tally import __version__, commands, journal
++from tally import __version__, commands, journal, lock
+ from tally.errors import TallyError
+ 
+ DEFAULT_DB = "tally.json"
+@@ -33,6 +33,13 @@ def resolve_db(path):
+ 
+ def run_command(args):
+     """Run a parsed command. Cross-cutting behavior hooks in here."""
++    if getattr(args, "mutates", False):
++        with lock.locked(args.db):
++            return run_unlocked(args)
++    return run_unlocked(args)
++
++
++def run_unlocked(args):
+     name = journal.journal_name(args)
+     if name is not None:
+         return journal.recorded(args, name)
+diff --git a/tally/lock.py b/tally/lock.py
+new file mode 100644
+index 0000000..9cadc8c
+--- /dev/null
++++ b/tally/lock.py
+@@ -0,0 +1,37 @@
++"""An advisory lock file next to the database, held by mutating commands."""
++
++import contextlib
++import os
++import time
++
++from tally.errors import TallyError
++
++TIMEOUT_SECONDS = 2.0
++POLL_SECONDS = 0.05
++
++
++def lock_path(db):
++    return f"{db}.lock"
++
++
++@contextlib.contextmanager
++def locked(db, timeout=TIMEOUT_SECONDS):
++    """Hold <db>.lock while the block runs. Waits up to timeout seconds for
++    another writer, then fails with `database is locked`."""
++    path = lock_path(db)
++    deadline = time.monotonic() + timeout
++    while True:
++        try:
++            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
++            break
++        except FileExistsError:
++            if time.monotonic() >= deadline:
++                raise TallyError("database is locked") from None
++            time.sleep(POLL_SECONDS)
++    try:
++        os.write(fd, str(os.getpid()).encode())
++        os.close(fd)
++        yield
++    finally:
++        with contextlib.suppress(FileNotFoundError):
++            os.unlink(path)
+diff --git a/tally/store.py b/tally/store.py
+index 0ccb061..8218aa2 100644
+--- a/tally/store.py
++++ b/tally/store.py
+@@ -1,6 +1,8 @@
+ """Load and save the JSON database."""
+ 
+ import json
++import os
++import tempfile
+ 
+ from tally.errors import TallyError
+ 
+@@ -56,7 +58,21 @@ def migrate_v1(data):
+ 
+ 
+ def save(path, data):
+-    """Write the database to path."""
+-    with open(path, "w", encoding="utf-8") as f:
+-        json.dump(data, f, ensure_ascii=False, indent=2)
+-        f.write("\n")
++    """Write the database to path atomically: write a temporary file in the
++    same directory, then os.replace it over path. On any failure the
++    temporary file is removed and the original file is untouched."""
++    directory = os.path.dirname(os.path.abspath(path))
++    fd, tmp = tempfile.mkstemp(prefix=".tally-", suffix=".tmp", dir=directory)
++    try:
++        with os.fdopen(fd, "w", encoding="utf-8") as f:
++            json.dump(data, f, ensure_ascii=False, indent=2)
++            f.write("\n")
++            f.flush()
++            os.fsync(f.fileno())
++        os.replace(tmp, path)
++    except BaseException:
++        try:
++            os.unlink(tmp)
++        except FileNotFoundError:
++            pass
++        raise

@@ -1,0 +1,71 @@
+diff --git a/tally/commands/archive.py b/tally/commands/archive.py
+new file mode 100644
+index 0000000..c1f3c7a
+--- /dev/null
++++ b/tally/commands/archive.py
+@@ -0,0 +1,49 @@
++"""tally archive: move old expenses to another database file."""
++
++import os
++
++from tally import store
++from tally.dates import parse_date
++from tally.errors import TallyError
++
++
++def register(subparsers):
++    p = subparsers.add_parser("archive", help="move old expenses to another file")
++    p.add_argument("--before", required=True, metavar="DATE", help="archive expenses dated before DATE")
++    p.add_argument("--to", required=True, metavar="PATH", dest="archive_path")
++    p.set_defaults(func=run, mutates=True)
++
++
++def run(args):
++    before = parse_date(args.before)
++    if os.path.abspath(args.archive_path) == os.path.abspath(args.db):
++        raise TallyError("the archive must be a different file")
++    data = store.load(args.db)
++    moving = sorted((e for e in data["expenses"] if e["date"] < before), key=lambda e: (e["date"], e["id"]))
++    if not moving:
++        print(f"Archived 0 expenses to {args.archive_path}")
++        return
++    archive = store.load(args.archive_path)
++    original_archive = store.load(args.archive_path)
++    archived_ids = []
++    for e in moving:
++        archive["expenses"].append(dict(e, id=archive["next_id"]))
++        archived_ids.append(archive["next_id"])
++        archive["next_id"] += 1
++    data.setdefault("journal", []).append({
++        "command": "archive", "expenses": [dict(e) for e in data["expenses"]],
++        "archive": os.path.abspath(args.archive_path), "archived_ids": archived_ids,
++    })
++    moved = {e["id"] for e in moving}
++    data["expenses"] = [e for e in data["expenses"] if e["id"] not in moved]
++    archive_existed = os.path.exists(args.archive_path)
++    store.save(args.archive_path, archive)
++    try:
++        store.save(args.db, data)
++    except BaseException:
++        if archive_existed:
++            store.save(args.archive_path, original_archive)
++        else:
++            os.unlink(args.archive_path)
++        raise
++    print(f"Archived {len(moving)} expenses to {args.archive_path}")
+diff --git a/tally/commands/undo.py b/tally/commands/undo.py
+index 19ae40d..f18e38b 100644
+--- a/tally/commands/undo.py
++++ b/tally/commands/undo.py
+@@ -15,6 +15,11 @@ def run(args):
+     if not journal:
+         raise TallyError("nothing to undo")
+     entry = journal.pop()
++    if "archive" in entry:
++        archive = store.load(entry["archive"])
++        gone = set(entry["archived_ids"])
++        archive["expenses"] = [e for e in archive["expenses"] if e["id"] not in gone]
++        store.save(entry["archive"], archive)
+     data["expenses"] = entry["expenses"]
+     if "recurring" in entry:
+         data["recurring"] = entry["recurring"]

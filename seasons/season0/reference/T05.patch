@@ -1,0 +1,52 @@
+diff --git a/tally/commands/listing.py b/tally/commands/listing.py
+index b00466f..89a3b53 100644
+--- a/tally/commands/listing.py
++++ b/tally/commands/listing.py
+@@ -1,6 +1,7 @@
+ """tally list: show expenses as a fixed-width table."""
+ 
+ from tally import store
++from tally.dates import parse_date
+ from tally.money import display
+ 
+ HEADER = f"{'ID':>4}  {'DATE':<10}  {'AMOUNT':>10}  {'CATEGORY':<12}  NOTE"
+@@ -8,14 +9,31 @@ HEADER = f"{'ID':>4}  {'DATE':<10}  {'AMOUNT':>10}  {'CATEGORY':<12}  NOTE"
+ 
+ def register(subparsers):
+     p = subparsers.add_parser("list", help="list expenses")
++    p.add_argument("--category", help="only this category (exact match)")
++    p.add_argument("--from", dest="date_from", metavar="DATE", help="only on or after DATE")
++    p.add_argument("--to", dest="date_to", metavar="DATE", help="only on or before DATE")
+     p.set_defaults(func=run, mutates=False)
+ 
+ 
+ def matches(expense, args):
+     """Return True if the expense passes every filter given in args."""
++    if args.category is not None and expense["category"] != args.category:
++        return False
++    if args.date_from is not None and expense["date"] < args.date_from:
++        return False
++    if args.date_to is not None and expense["date"] > args.date_to:
++        return False
+     return True
+ 
+ 
++def validate(args):
++    """Validate filter arguments (raises TallyError)."""
++    if args.date_from is not None:
++        args.date_from = parse_date(args.date_from)
++    if args.date_to is not None:
++        args.date_to = parse_date(args.date_to)
++
++
+ def format_row(e):
+     return f"{e['id']:>4}  {e['date']:<10}  {display(e['amount']):>10}  {e['category']:<12}  {e['note']}".rstrip()
+ 
+@@ -27,6 +45,7 @@ def selected(data, args):
+ 
+ 
+ def run(args):
++    validate(args)
+     rows = selected(store.load(args.db), args)
+     if not rows:
+         print("No expenses")

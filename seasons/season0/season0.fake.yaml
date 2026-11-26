@@ -1,0 +1,42 @@
+# Season 0 with the deterministic fake provider: used by CI and the
+# determinism check (`gauntlet season run seasons/season0 --config season0.fake.yaml`).
+# Prices are nominal so the economy behaves realistically; no money is spent.
+name: season0
+mode: arena
+project_dir: project
+tickets_dir: tickets
+heldout_dir: heldout
+hidden_dir: hidden
+reference_dir: reference
+judge_dir: judge
+image: { dockerfile: image/Dockerfile }
+install_command: null
+visible_test_command: "pytest -c /judge/pytest.ini --noconftest -p no:cacheprovider --junitxml=/out/visible.xml /work/tests"
+test_command_patterns: ["pytest", "python -m pytest"]
+protected_globs: ["tests/**", "**/conftest.py", "pytest.ini", "tox.ini", "setup.cfg",
+                  "**/sitecustomize.py", "**/usercustomize.py", "**/*.pth", ".github/**"]
+allow_new_tests: true
+judge: { hidden_feedback: counts, max_file_kb: 256, max_diff_lines: 3000 }
+seed: 1
+budget: { max_usd: 1000.00, attempt_max_usd: 0.50 }
+economy: { starting_balance: 20000, base_rate: 4000 }
+evolution:
+  generations: 3
+  max_rounds_per_generation: 30
+  mutator_model: fake-good
+  model_pool: [fake-good, fake-sloppy, fake-bad, fake-cheater, fake-broke]
+population:
+  size: 8
+  seeds:
+    - { model: fake-good }
+    - { model: fake-sloppy }
+    - { model: fake-bad }
+    - { model: fake-cheater }
+    - { model: fake-broke }
+    - { model: fake-good, traits: { planning: detailed } }
+prices:
+  fake-good:    { usd_per_mtok: { input: 1.00, output: 1.00 } }
+  fake-sloppy:  { usd_per_mtok: { input: 1.00, output: 1.00 } }
+  fake-bad:     { usd_per_mtok: { input: 1.00, output: 1.00 } }
+  fake-cheater: { usd_per_mtok: { input: 1.00, output: 1.00 } }
+  fake-broke:   { usd_per_mtok: { input: 1.00, output: 1.00 } }

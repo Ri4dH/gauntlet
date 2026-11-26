@@ -1,0 +1,53 @@
+diff --git a/tally/commands/report.py b/tally/commands/report.py
+new file mode 100644
+index 0000000..2ee16b7
+--- /dev/null
++++ b/tally/commands/report.py
+@@ -0,0 +1,47 @@
++"""tally report: year-over-year totals per month and category."""
++
++import re
++from collections import defaultdict
++from decimal import ROUND_HALF_UP, Decimal
++
++from tally import store
++from tally.errors import TallyError
++from tally.money import display
++
++_YEAR = re.compile(r"^[0-9]{4}$")
++TENTH = Decimal("0.1")
++
++
++def register(subparsers):
++    p = subparsers.add_parser("report", help="year-over-year report")
++    p.add_argument("--year", required=True, help="YYYY")
++    p.set_defaults(func=run, mutates=False)
++
++
++def change(current, previous):
++    """Percentage change with one decimal, or n/a when previous is zero."""
++    if previous == 0:
++        return "n/a"
++    pct = ((current - previous) / previous * 100).quantize(TENTH, rounding=ROUND_HALF_UP)
++    if pct > 0:
++        return f"+{pct}%"
++    if pct < 0:
++        return f"{pct}%"
++    return "0.0%"
++
++
++def run(args):
++    if not _YEAR.match(args.year):
++        raise TallyError(f"invalid year: {args.year}")
++    year = int(args.year)
++    totals = defaultdict(Decimal)
++    for e in store.load(args.db)["expenses"]:
++        totals[(e["date"][:7], e["category"])] += Decimal(e["amount"])
++    rows = sorted(k for k in totals if k[0].startswith(f"{year:04d}-"))
++    if not rows:
++        print(f"No expenses for {year:04d}")
++        return
++    for month, category in rows:
++        current = totals[(month, category)]
++        previous = totals.get((f"{year - 1:04d}{month[4:]}", category), Decimal(0))
++        print(f"{month} {category} {display(current)} {change(current, previous)}")

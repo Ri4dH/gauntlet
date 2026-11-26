@@ -1,0 +1,24 @@
+id: T04
+title: Edit expense
+difficulty: 2
+deps: [T01]
+description: |
+  Add the command `tally edit ID [--amount A] [--category C] [--date D] [--note N]`,
+  which changes the given fields of one expense and prints `Updated #<ID>`.
+
+  - Each option is validated exactly like the same value in `tally add`
+    (same rules and the same `error:` messages, exit 1).
+  - All given values are validated before anything changes: if any is
+    invalid, the expense is left exactly as it was.
+  - `--note ""` sets the note to the empty string.
+  - Fields that are not given keep their values.
+  - With no options at all, print `error: nothing to edit: ...` to stderr and
+    exit 2 (a usage error).
+  - If no expense has that id: `error: no expense with id <ID>`, exit 1.
+  - ID must be an integer (otherwise a usage error, exit 2).
+acceptance_criteria:
+  - "Each option changes only its field; others keep their values."
+  - "Invalid values exit 1 and leave the expense unchanged."
+  - "No options exits 2; unknown ids exit 1."
+held_out: false
+bounty: null

@@ -1,0 +1,41 @@
+id: H03
+title: Bank CSV mapping
+difficulty: 4
+deps: []
+description: |
+  Add `--mapping MAP.json` to `tally import --csv PATH` for importing bank
+  exports. The mapping file is JSON:
+
+      {"columns": {"date": "Booking Date", "amount": "Amount",
+                   "category": "Type", "note": "Description"},
+       "date_format": "%d/%m/%Y",
+       "negative_is_expense": true,
+       "default_category": "bank"}
+
+  - `columns` maps tally fields to CSV column names (matched
+    case-insensitively after stripping). `date` and `amount` are required;
+    `category` may be left out if `default_category` is given; `note` is
+    optional. A mapped column missing from the CSV header:
+    `error: missing column: <column name>`, exit 1.
+  - `date_format` is a `datetime.strptime` format (default `%Y-%m-%d`). Dates
+    that do not match are row errors `invalid date: <value>`.
+  - With `negative_is_expense: true`, amounts with a leading `-` are expenses
+    and are stored as their absolute value; amounts without a sign (or with
+    `+`) are income and are skipped (not errors). Amounts must otherwise
+    follow the `add` rules (at most two decimals). With
+    `negative_is_expense: false` (the default) amounts are validated exactly
+    like in `add`.
+  - A row whose category column is blank uses `default_category`; if there is
+    none, the row error is `missing category`.
+  - Validation, all-or-nothing behavior, `line <N>: <reason>` errors and the
+    `Imported <N> expenses` line work as in `import` without a mapping. When
+    rows were skipped as income, a second line `Skipped <M> rows that were
+    not expenses` is printed.
+  - An unreadable or malformed mapping file (or one without `columns.date`
+    and `columns.amount`): `error: invalid mapping file: <PATH>`, exit 1.
+acceptance_criteria:
+  - "Columns and date formats are mapped as configured."
+  - "With negative_is_expense, negative amounts import as expenses and income is skipped."
+  - "Errors are all-or-nothing with line numbers."
+held_out: true
+bounty: null

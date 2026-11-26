@@ -1,0 +1,31 @@
+diff --git a/tally/commands/export.py b/tally/commands/export.py
+new file mode 100644
+index 0000000..7f0b6f4
+--- /dev/null
++++ b/tally/commands/export.py
+@@ -0,0 +1,25 @@
++"""tally export --csv: write expenses to a CSV file."""
++
++from tally import store
++from tally.errors import TallyError
++
++COLUMNS = ["id", "date", "amount", "category", "note"]
++
++
++def register(subparsers):
++    p = subparsers.add_parser("export", help="export expenses")
++    p.add_argument("--csv", required=True, metavar="PATH", dest="csv_path")
++    p.set_defaults(func=run, mutates=False)
++
++
++def run(args):
++    data = store.load(args.db)
++    rows = sorted(data["expenses"], key=lambda e: (e["date"], e["id"]))
++    try:
++        with open(args.csv_path, "w", encoding="utf-8", newline="") as f:
++            f.write(",".join(COLUMNS) + "\r\n")
++            for e in rows:
++                f.write(",".join(str(e[c]) for c in COLUMNS) + "\r\n")
++    except OSError as exc:
++        raise TallyError(f"cannot write {args.csv_path}: {exc.strerror}") from exc
++    print(f"Exported {len(rows)} expenses to {args.csv_path}")

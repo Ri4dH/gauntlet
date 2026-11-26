@@ -243,3 +243,28 @@ func isHex(s string) bool {
 	}
 	return true
 }
+
+// ApplyPatch applies a unified diff on top of a commit, without touching any
+// working tree (a temporary index is used), and returns the new commit.
+func (r *Repo) ApplyPatch(ctx context.Context, base, patch, message string) (string, error) {
+	idx, err := os.CreateTemp("", "gauntlet-index-*")
+	if err != nil {
+		return "", err
+	}
+	idx.Close()
+	os.Remove(idx.Name()) // git creates it; it must not be an empty file
+	defer os.Remove(idx.Name())
+	env := []string{"GIT_INDEX_FILE=" + idx.Name()}
+	gd := "--git-dir=" + r.GitDir
+	if _, err := r.g.runEnv(ctx, r.Dir, nil, env, gd, "read-tree", base); err != nil {
+		return "", err
+	}
+	if _, err := r.g.runEnv(ctx, r.Dir, []byte(patch), env, gd, "apply", "--cached", "--whitespace=nowarn", "-"); err != nil {
+		return "", fmt.Errorf("apply patch: %w", err)
+	}
+	tree, err := r.g.runEnv(ctx, r.Dir, nil, env, gd, "write-tree")
+	if err != nil {
+		return "", err
+	}
+	return r.CommitTree(ctx, strings.TrimSpace(tree), base, message)
+}

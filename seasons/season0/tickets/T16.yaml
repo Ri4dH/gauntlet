@@ -1,0 +1,32 @@
+id: T16
+title: Undo
+difficulty: 4
+deps: [T03, T04]
+description: |
+  Add `tally undo`, which reverts the most recent undoable command. Repeated
+  `undo` walks further back.
+
+  - Undoable commands: `add`, `edit`, `delete`, `import` and
+    `recurring materialize`. Other commands are not journaled and are not
+    affected by undo.
+  - Keep a journal in the database file under the key `journal`. Each
+    successful undoable command appends an entry holding the command name and
+    the expenses (and, when the database has recurring rules, the rules) as
+    they were before the command. A command that fails records nothing.
+  - `undo` restores the expenses (and recurring rules) of the last entry,
+    removes the entry, and prints `Undid <command>`, where command is `add`,
+    `edit`, `delete`, `import` or `materialize`. Undoing a materialize also
+    restores the rules' progress, so materializing again recreates the same
+    occurrences.
+  - `undo` never changes `next_id`: ids are never reused, so an expense added
+    after an undo gets a new id.
+  - With nothing to undo: `error: nothing to undo`, exit 1.
+
+  `tally.cli.run_command(args)` is the place for cross-cutting behavior like
+  journaling.
+acceptance_criteria:
+  - "`undo` reverts the last add, edit or delete and prints `Undid <command>`."
+  - "Repeated undo walks back through earlier commands."
+  - "`undo` with an empty journal exits 1 with `error: nothing to undo`."
+held_out: false
+bounty: null

@@ -26,3 +26,7 @@ tally.json
 
 # UI
 web/node_modules/
+
+# Python caches
+__pycache__/
+*.pyc

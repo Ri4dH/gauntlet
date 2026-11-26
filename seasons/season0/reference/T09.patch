@@ -1,0 +1,111 @@
+diff --git a/tally/budgets.py b/tally/budgets.py
+new file mode 100644
+index 0000000..e50da89
+--- /dev/null
++++ b/tally/budgets.py
+@@ -0,0 +1,17 @@
++"""Monthly budgets per category."""
++
++from decimal import Decimal
++
++
++def budget_for(data, month, category):
++    """Return the budget for a category in a month, or None."""
++    value = data.get("budgets", {}).get(month, {}).get(category)
++    return None if value is None else Decimal(value)
++
++
++def spent(data, month, category):
++    """Return the total spent in a category during a month."""
++    return sum(
++        (Decimal(e["amount"]) for e in data["expenses"] if e["date"][:7] == month and e["category"] == category),
++        Decimal(0),
++    )
+diff --git a/tally/commands/add.py b/tally/commands/add.py
+index 58b0ef3..15eea18 100644
+--- a/tally/commands/add.py
++++ b/tally/commands/add.py
+@@ -1,10 +1,11 @@
+ """tally add: record an expense."""
+ 
+ from tally import store
++from tally.budgets import budget_for, spent
+ from tally.categories import check_known
+ from tally.dates import parse_date, today
+ from tally.errors import TallyError
+-from tally.money import amount_str, parse_amount
++from tally.money import amount_str, display, parse_amount
+ 
+ 
+ def register(subparsers):
+@@ -36,3 +37,13 @@ def run(args):
+     data["next_id"] = expense_id + 1
+     store.save(args.db, data)
+     print(f"Added #{expense_id}")
++    warn_over_budget(data, day[:7], category)
++
++
++def warn_over_budget(data, month, category):
++    budget = budget_for(data, month, category)
++    if budget is None:
++        return
++    total = spent(data, month, category)
++    if total > budget:
++        print(f"Warning: over budget for {category} in {month} (spent {display(total)} of {display(budget)})")
+diff --git a/tally/commands/budget.py b/tally/commands/budget.py
+new file mode 100644
+index 0000000..2149513
+--- /dev/null
++++ b/tally/commands/budget.py
+@@ -0,0 +1,28 @@
++"""tally budget set: monthly budgets per category."""
++
++from tally import store
++from tally.categories import check_known
++from tally.commands.add import parse_category
++from tally.dates import parse_month
++from tally.money import amount_str, display, parse_amount
++
++
++def register(subparsers):
++    p = subparsers.add_parser("budget", help="manage budgets")
++    actions = p.add_subparsers(dest="budget_command", metavar="ACTION", required=True)
++    s = actions.add_parser("set", help="set a monthly budget")
++    s.add_argument("category")
++    s.add_argument("amount")
++    s.add_argument("--month", required=True, help="YYYY-MM")
++    s.set_defaults(func=run_set, mutates=True)
++
++
++def run_set(args):
++    category = parse_category(args.category)
++    amount = parse_amount(args.amount)
++    month = parse_month(args.month)
++    data = store.load(args.db)
++    check_known(data, category)
++    data.setdefault("budgets", {}).setdefault(month, {})[category] = amount_str(amount)
++    store.save(args.db, data)
++    print(f"Budget set: {category} {month} {display(amount)}")
+diff --git a/tally/commands/summary.py b/tally/commands/summary.py
+index 9c912cb..181bdda 100644
+--- a/tally/commands/summary.py
++++ b/tally/commands/summary.py
+@@ -4,6 +4,7 @@ from collections import defaultdict
+ from decimal import Decimal
+ 
+ from tally import store
++from tally.budgets import budget_for
+ from tally.dates import parse_month
+ from tally.money import display
+ 
+@@ -36,5 +37,9 @@ def run(args):
+         print(f"No expenses for {month}")
+         return
+     for category, total in ordered(totals):
+-        print(f"{category} {display(total)}")
++        line = f"{category} {display(total)}"
++        budget = budget_for(data, month, category)
++        if budget is not None:
++            line += f" (budget {display(budget)}, remaining {display(budget - total)})"
++        print(line)
+     print(f"TOTAL {display(sum(totals.values(), Decimal(0)))}")

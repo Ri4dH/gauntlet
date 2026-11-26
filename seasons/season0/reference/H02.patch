@@ -1,0 +1,38 @@
+diff --git a/tally/commands/stats.py b/tally/commands/stats.py
+new file mode 100644
+index 0000000..d5bb9ac
+--- /dev/null
++++ b/tally/commands/stats.py
+@@ -0,0 +1,32 @@
++"""tally stats: count, mean and median of a category."""
++
++from decimal import Decimal
++
++from tally import store
++from tally.money import display
++
++
++def register(subparsers):
++    p = subparsers.add_parser("stats", help="statistics for a category")
++    p.add_argument("--category", required=True)
++    p.set_defaults(func=run, mutates=False)
++
++
++def median(values):
++    values = sorted(values)
++    n = len(values)
++    mid = n // 2
++    if n % 2:
++        return values[mid]
++    return (values[mid - 1] + values[mid]) / 2
++
++
++def run(args):
++    category = args.category.strip()
++    amounts = [Decimal(e["amount"]) for e in store.load(args.db)["expenses"] if e["category"] == category]
++    if not amounts:
++        print(f"No expenses in category {category}")
++        return
++    print(f"count {len(amounts)}")
++    print(f"mean {display(sum(amounts, Decimal(0)) / len(amounts))}")
++    print(f"median {display(median(amounts))}")

@@ -1,0 +1,36 @@
+id: T13
+title: Multi-currency
+difficulty: 4
+deps: [T06, T07]
+description: |
+  Support expenses in several currencies.
+
+  - `tally add ... --currency XXX`: XXX is three ASCII letters, stored
+    upper-cased on the expense under the key `currency`. Anything else:
+    `error: invalid currency: <XXX>`, exit 1. Expenses added without
+    `--currency` have no `currency` key and are in the base currency.
+  - `tally summary --month M --rates PATH` converts every amount into the base
+    currency before totalling. The rates file is JSON:
+
+        {"base": "USD", "rates": {"EUR": "1.10", "GBP": 1.25}}
+
+    where each rate is the value of one unit of that currency in the base
+    currency. Rates may be strings or JSON numbers and must be read exactly
+    with Decimal (never through float); they must be greater than zero. An
+    unreadable or malformed file: `error: invalid rates file: <PATH>`, exit 1.
+  - Expenses without a currency, or in the base currency, count at face
+    value. An expense in another currency without a rate:
+    `error: no rate for <XXX>`, exit 1.
+  - Conversion uses Decimal and rounds only at output: converted amounts are
+    summed unrounded and each printed total is rounded half up by
+    `tally.money.format_amount`.
+  - Without `--rates`, summary works as before, but if any expense in the
+    month has a `currency` it fails with
+    `error: --rates is required for foreign currency expenses`, exit 1.
+  - `list` is unchanged.
+acceptance_criteria:
+  - "`add --currency` validates and stores an upper-case currency code."
+  - "`summary --rates` converts amounts into the base currency with Decimal math, rounding only at output."
+  - "Missing rates and malformed rates files exit 1 with the messages above."
+held_out: false
+bounty: null

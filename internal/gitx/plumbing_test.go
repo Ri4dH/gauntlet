@@ -138,3 +138,26 @@ func TestWorktreeRebaseLeavesConflictMarkers(t *testing.T) {
 		t.Fatalf("diff after resolution:\n%s %v", diff, err)
 	}
 }
+
+func TestApplyPatch(t *testing.T) {
+	ctx := context.Background()
+	g := newGit(t)
+	r, base := initRepo(t, g)
+	head := commitOn(t, r, base, "fix", map[string]string{"calc.py": "def add(a, b):\n    return a + b\n", "new.txt": "n\n"})
+	patch, err := r.Diff(ctx, base, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	applied, err := r.ApplyPatch(ctx, base, patch, "apply")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t1, _ := r.TreeOf(ctx, applied)
+	t2, _ := r.TreeOf(ctx, head)
+	if t1 != t2 {
+		t.Fatal("applied tree differs from the original commit's tree")
+	}
+	if _, err := r.ApplyPatch(ctx, applied, patch, "again"); err == nil {
+		t.Fatal("re-applying the same patch should fail")
+	}
+}

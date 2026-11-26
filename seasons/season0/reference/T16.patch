@@ -1,0 +1,90 @@
+diff --git a/tally/cli.py b/tally/cli.py
+index 1a5db82..6a78cbe 100644
+--- a/tally/cli.py
++++ b/tally/cli.py
+@@ -6,7 +6,7 @@ import os
+ import pkgutil
+ import sys
+ 
+-from tally import __version__, commands
++from tally import __version__, commands, journal
+ from tally.errors import TallyError
+ 
+ DEFAULT_DB = "tally.json"
+@@ -33,6 +33,9 @@ def resolve_db(path):
+ 
+ def run_command(args):
+     """Run a parsed command. Cross-cutting behavior hooks in here."""
++    name = journal.journal_name(args)
++    if name is not None:
++        return journal.recorded(args, name)
+     return args.func(args)
+ 
+ 
+diff --git a/tally/commands/undo.py b/tally/commands/undo.py
+new file mode 100644
+index 0000000..19ae40d
+--- /dev/null
++++ b/tally/commands/undo.py
+@@ -0,0 +1,22 @@
++"""tally undo: revert the last undoable command."""
++
++from tally import store
++from tally.errors import TallyError
++
++
++def register(subparsers):
++    p = subparsers.add_parser("undo", help="revert the last add, edit, delete, import or materialize")
++    p.set_defaults(func=run, mutates=True)
++
++
++def run(args):
++    data = store.load(args.db)
++    journal = data.get("journal", [])
++    if not journal:
++        raise TallyError("nothing to undo")
++    entry = journal.pop()
++    data["expenses"] = entry["expenses"]
++    if "recurring" in entry:
++        data["recurring"] = entry["recurring"]
++    store.save(args.db, data)
++    print(f"Undid {entry['command']}")
+diff --git a/tally/journal.py b/tally/journal.py
+new file mode 100644
+index 0000000..10c42a7
+--- /dev/null
++++ b/tally/journal.py
+@@ -0,0 +1,33 @@
++"""The undo journal, stored in the database under "journal".
++
++Each entry records the command name and the expenses (and recurring rules)
++as they were before the command ran.
++"""
++
++from tally import store
++
++JOURNALED = {"add", "edit", "delete", "import"}
++
++
++def journal_name(args):
++    """Return the journal name of a command, or None if it is not undoable."""
++    if args.command in JOURNALED:
++        return args.command
++    if args.command == "recurring" and getattr(args, "recurring_command", None) == "materialize":
++        return "materialize"
++    return None
++
++
++def recorded(args, name):
++    """Run a command and, if it succeeds, journal the state before it."""
++    before = store.load(args.db)
++    code = args.func(args)
++    if code not in (None, 0):
++        return code
++    after = store.load(args.db)
++    entry = {"command": name, "expenses": before["expenses"]}
++    if "recurring" in before or "recurring" in after:
++        entry["recurring"] = before.get("recurring", [])
++    after.setdefault("journal", []).append(entry)
++    store.save(args.db, after)
++    return code

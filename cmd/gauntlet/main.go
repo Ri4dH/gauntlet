@@ -33,7 +33,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "help", "--help", "-h":
 		usage(stdout)
 		return 0
-	case "season", "report", "export", "serve", "workspace":
+	case "season":
+		return seasonCmd(args[1:], stdout, stderr)
+	case "report", "export", "serve", "workspace":
 		fmt.Fprintf(stderr, "gauntlet %s: not implemented yet\n", args[0])
 		return 1
 	default:
@@ -50,6 +52,8 @@ commands:
   version                        print the version
   config check --global FILE     validate gauntlet.yaml, and optionally
          [--season FILE | --workspace FILE] a season or workspace file against it
+  season validate <dir>          validate a season fixture (needs Docker)
+         [--config season.yaml]
 `)
 }
 

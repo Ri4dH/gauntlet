@@ -1,0 +1,23 @@
+id: H02
+title: Stats command
+difficulty: 2
+deps: []
+description: |
+  Add `tally stats --category C`, which prints statistics for all expenses in
+  category C (exact match after stripping whitespace):
+
+      count <N>
+      mean <amount>
+      median <amount>
+
+  mean and median are computed with Decimal and printed through
+  `tally.money.display` (two decimals, rounded half up). With an even count
+  the median is the mean of the two middle values. A category without
+  expenses prints `No expenses in category <C>` and exits 0. `--category` is
+  required (exit 2).
+acceptance_criteria:
+  - "Prints count, mean and median lines."
+  - "Mean and median use Decimal and round half up."
+  - "No expenses prints `No expenses in category <C>`."
+held_out: true
+bounty: null

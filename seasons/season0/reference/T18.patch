@@ -1,0 +1,105 @@
+diff --git a/tally/commands/listing.py b/tally/commands/listing.py
+index cf70cd2..183bb6c 100644
+--- a/tally/commands/listing.py
++++ b/tally/commands/listing.py
+@@ -1,8 +1,10 @@
+ """tally list: show expenses as a fixed-width table."""
+ 
++import json
++
+ from tally import store
+ from tally.dates import parse_date
+-from tally.money import display
++from tally.money import display, plain
+ from tally.tags import get_tags, normalize_tags
+ 
+ HEADER = f"{'ID':>4}  {'DATE':<10}  {'AMOUNT':>10}  {'CATEGORY':<12}  NOTE"
+@@ -15,6 +17,7 @@ def register(subparsers):
+     p.add_argument("--to", dest="date_to", metavar="DATE", help="only on or before DATE")
+     p.add_argument("--search", metavar="TEXT", help="only notes containing TEXT (case-insensitive)")
+     p.add_argument("--tag", action="append", dest="tags", metavar="TAG", help="only expenses with TAG (repeatable)")
++    p.add_argument("--json", action="store_true", help="print JSON instead of a table")
+     p.set_defaults(func=run, mutates=False)
+ 
+ 
+@@ -55,6 +58,11 @@ def selected(data, args):
+ def run(args):
+     validate(args)
+     rows = selected(store.load(args.db), args)
++    if args.json:
++        items = [{"id": e["id"], "date": e["date"], "amount": plain(e["amount"]),
++                  "category": e["category"], "note": e["note"]} for e in rows]
++        print(json.dumps(items, ensure_ascii=False, indent=2))
++        return
+     if not rows:
+         print("No expenses")
+         return
+diff --git a/tally/commands/summary.py b/tally/commands/summary.py
+index 31419e5..b5c1a56 100644
+--- a/tally/commands/summary.py
++++ b/tally/commands/summary.py
+@@ -1,5 +1,6 @@
+ """tally summary: totals per category for one month."""
+ 
++import json
+ from collections import defaultdict
+ from decimal import Decimal
+ 
+@@ -8,13 +9,14 @@ from tally.budgets import budget_for
+ from tally.currency import converted, load_rates
+ from tally.dates import parse_month
+ from tally.errors import TallyError
+-from tally.money import display
++from tally.money import display, plain
+ 
+ 
+ def register(subparsers):
+     p = subparsers.add_parser("summary", help="totals per category for a month")
+     p.add_argument("--month", required=True, help="YYYY-MM")
+     p.add_argument("--rates", metavar="PATH", help="exchange rates JSON file")
++    p.add_argument("--json", action="store_true", help="print JSON")
+     p.set_defaults(func=run, mutates=False)
+ 
+ 
+@@ -47,6 +49,9 @@ def run(args):
+     rates = load_rates(args.rates) if args.rates is not None else None
+     data = store.load(args.db)
+     totals = totals_for(data, month, rates)
++    if args.json:
++        print(json.dumps(as_json(data, month, totals), ensure_ascii=False, indent=2))
++        return
+     if not totals:
+         print(f"No expenses for {month}")
+         return
+@@ -57,3 +62,15 @@ def run(args):
+             line += f" (budget {display(budget)}, remaining {display(budget - total)})"
+         print(line)
+     print(f"TOTAL {display(sum(totals.values(), Decimal(0)))}")
++
++
++def as_json(data, month, totals):
++    categories = []
++    for category, total in ordered(totals):
++        item = {"category": category, "total": plain(total)}
++        budget = budget_for(data, month, category)
++        if budget is not None:
++            item["budget"] = plain(budget)
++            item["remaining"] = plain(budget - total)
++        categories.append(item)
++    return {"month": month, "categories": categories, "total": plain(sum(totals.values(), Decimal(0)))}
+diff --git a/tally/money.py b/tally/money.py
+index 6b38065..86a45f2 100644
+--- a/tally/money.py
++++ b/tally/money.py
+@@ -32,6 +32,11 @@ def format_amount(value):
+     return f"{q:,.2f}"
+ 
+ 
++def plain(value):
++    """Machine-readable amount: two decimals rounded half up, no separators."""
++    return str(Decimal(value).quantize(CENT, rounding=ROUND_HALF_UP))
++
++
+ def display(value):
+     """Return an amount as shown to users."""
+     return format_amount(value)

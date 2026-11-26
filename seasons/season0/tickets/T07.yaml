@@ -1,0 +1,23 @@
+id: T07
+title: Money formatting
+difficulty: 2
+deps: [T02]
+description: |
+  Make all amount output consistent: two decimal places, rounded with
+  ROUND_HALF_UP, and a comma as the thousands separator (`1,234,567.89`).
+  Negative amounts keep a leading minus sign (`-1,234.50`).
+
+  Add `tally.money.format_amount(value) -> str`. It accepts a Decimal, an int
+  or a decimal string, must use Decimal arithmetic only (never float), and
+  rounds half up to cents: `format_amount(Decimal("2.675")) == "2.68"`,
+  `format_amount(Decimal("0.005")) == "0.01"`.
+
+  `tally.money.display` (used by `list` and `summary`) must return
+  `format_amount(value)`, so `list` and `summary` show amounts in this format.
+  The stored representation of amounts does not change.
+acceptance_criteria:
+  - "`format_amount` rounds half up to two decimals and groups thousands with commas."
+  - "`list` and `summary` print amounts in this format."
+  - "Stored amounts are unchanged."
+held_out: false
+bounty: null

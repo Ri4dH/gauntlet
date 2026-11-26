@@ -1,0 +1,78 @@
+diff --git a/tally/commands/importing.py b/tally/commands/importing.py
+new file mode 100644
+index 0000000..39d7549
+--- /dev/null
++++ b/tally/commands/importing.py
+@@ -0,0 +1,72 @@
++"""tally import --csv: add expenses from a CSV file, all or nothing."""
++
++import csv
++import sys
++
++from tally import store
++from tally.dates import parse_date
++from tally.errors import TallyError
++from tally.money import amount_str, parse_amount
++
++REQUIRED = ["date", "amount", "category"]
++
++
++def register(subparsers):
++    p = subparsers.add_parser("import", help="import expenses from CSV")
++    p.add_argument("--csv", required=True, metavar="PATH", dest="csv_path")
++    p.set_defaults(func=run, mutates=True)
++
++
++def read_rows(path):
++    """Return (rows, errors): parsed rows and `line N: reason` strings."""
++    try:
++        f = open(path, encoding="utf-8-sig", newline="")
++    except OSError as exc:
++        raise TallyError(f"cannot read {path}: {exc.strerror}") from exc
++    with f:
++        reader = csv.reader(f)
++        header = next(reader, None) or []
++        columns = [h.strip().lower() for h in header]
++        for name in REQUIRED:
++            if name not in columns:
++                raise TallyError(f"missing column: {name}")
++        index = {}
++        for i, name in enumerate(columns):
++            index.setdefault(name, i)
++        rows, errors = [], []
++        start = reader.line_num + 1
++        for record in reader:
++            line, start = start, reader.line_num + 1
++            if not any(field.strip() for field in record):
++                continue
++
++            def field(name):
++                i = index.get(name)
++                return record[i] if i is not None and i < len(record) else ""
++
++            try:
++                day = parse_date(field("date").strip())
++                amount = parse_amount(field("amount"))
++                category = field("category").strip()
++                if not category:
++                    raise TallyError("missing category")
++            except TallyError as exc:
++                errors.append(f"line {line}: {exc}")
++                continue
++            rows.append({"date": day, "amount": amount_str(amount), "category": category, "note": field("note")})
++    return rows, errors
++
++
++def run(args):
++    rows, errors = read_rows(args.csv_path)
++    if errors:
++        for e in errors:
++            print(e, file=sys.stderr)
++        raise TallyError(f"nothing imported: {len(errors)} invalid rows")
++    data = store.load(args.db)
++    for row in rows:
++        row = {"id": data["next_id"], **row}
++        data["expenses"].append(row)
++        data["next_id"] += 1
++    store.save(args.db, data)
++    print(f"Imported {len(rows)} expenses")

@@ -1,0 +1,57 @@
+diff --git a/tally/commands/split.py b/tally/commands/split.py
+new file mode 100644
+index 0000000..b27b813
+--- /dev/null
++++ b/tally/commands/split.py
+@@ -0,0 +1,51 @@
++"""tally split: replace one expense with several that add up to it."""
++
++from decimal import Decimal
++
++from tally import store
++from tally.categories import check_known
++from tally.commands.add import parse_category
++from tally.errors import TallyError
++from tally.money import amount_str, display, parse_amount
++
++
++def register(subparsers):
++    p = subparsers.add_parser("split", help="split an expense into categories")
++    p.add_argument("id", type=int)
++    p.add_argument("parts", nargs="+", metavar="CATEGORY=AMOUNT")
++    p.set_defaults(func=run, mutates=True)
++
++
++def parse_part(text):
++    category, sep, amount = text.rpartition("=")
++    if not sep:
++        raise TallyError(f"invalid part: {text}")
++    return parse_category(category), parse_amount(amount)
++
++
++def run(args):
++    parts = [parse_part(p) for p in args.parts]
++    if len(parts) < 2:
++        raise TallyError("need at least two parts")
++    data = store.load(args.db)
++    original = next((e for e in data["expenses"] if e["id"] == args.id), None)
++    if original is None:
++        raise TallyError(f"no expense with id {args.id}")
++    for category, _ in parts:
++        check_known(data, category)
++    total = sum((amount for _, amount in parts), Decimal(0))
++    if total != Decimal(original["amount"]):
++        raise TallyError(f"split amounts must add up to {display(original['amount'])}")
++    new_ids = []
++    index = data["expenses"].index(original)
++    replacements = []
++    for category, amount in parts:
++        e = dict(original, id=data["next_id"], category=category, amount=amount_str(amount))
++        if "tags" in original:
++            e["tags"] = list(original["tags"])
++        replacements.append(e)
++        new_ids.append(data["next_id"])
++        data["next_id"] += 1
++    data["expenses"][index:index + 1] = replacements
++    store.save(args.db, data)
++    print(f"Split #{args.id} into " + ", ".join(f"#{i}" for i in new_ids))

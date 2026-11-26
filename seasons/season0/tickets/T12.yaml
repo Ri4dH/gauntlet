@@ -1,0 +1,32 @@
+id: T12
+title: Recurring expenses
+difficulty: 4
+deps: [T01]
+description: |
+  Add recurring expenses.
+
+  - `tally recurring add AMOUNT CATEGORY --every weekly|monthly --start D [--note N]`
+    stores a rule and prints `Added recurring #<id>`. Rule ids start at 1 and
+    are separate from expense ids. AMOUNT, CATEGORY and the start date are
+    validated like in `tally add` (exit 1); `--every` must be `weekly` or
+    `monthly` and `--start` is required (usage errors, exit 2).
+  - `tally recurring materialize --until D` creates, for every rule, one
+    expense for each occurrence on or before D (inclusive) that has not been
+    materialized before, and prints `Materialized <N> expenses`. Expenses get
+    the rule's amount, category and note, and new ids from `next_id`, assigned
+    in order of date, then rule id. Running it again with the same or an
+    earlier date creates nothing; a later date creates only the new
+    occurrences. A rule whose start is after D creates nothing.
+  - Weekly rules occur on the start date and every 7 days after it.
+  - Monthly rules occur on the start date and on the same day of every
+    following month. If a month is too short, the occurrence falls on that
+    month's last day; the day is always computed from the start date, so a
+    rule starting on January 31 occurs on Feb 29 (or 28), Mar 31, Apr 30, ...
+  - Rules are stored in the database under `recurring` (with the next rule id
+    under `next_recurring_id`). The category registry is not checked.
+acceptance_criteria:
+  - "`recurring add` stores rules and prints `Added recurring #<id>`."
+  - "`materialize --until D` creates each due occurrence once, inclusive of D, ordered by date then rule id."
+  - "Monthly rules on the 29th-31st clamp to the last day of short months."
+held_out: false
+bounty: null

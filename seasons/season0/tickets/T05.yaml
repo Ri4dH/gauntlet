@@ -1,0 +1,22 @@
+id: T05
+title: Filter list
+difficulty: 2
+deps: [T02]
+description: |
+  Add filters to `tally list`:
+
+  - `--category C`: only expenses whose category is exactly C (case-sensitive).
+  - `--from D`: only expenses dated on or after D.
+  - `--to D`: only expenses dated on or before D.
+
+  Both date bounds are inclusive. Filters combine (all given filters must
+  match). Dates are validated like `tally add --date` (`error: invalid date:
+  <D>`, exit 1). A `--from` later than `--to` simply matches nothing. The
+  table format and sort order are unchanged; when nothing matches, print
+  `No expenses`.
+acceptance_criteria:
+  - "`--category`, `--from` and `--to` each filter as described and can be combined."
+  - "Date bounds are inclusive."
+  - "Invalid dates exit 1; no matches print `No expenses`."
+held_out: false
+bounty: null

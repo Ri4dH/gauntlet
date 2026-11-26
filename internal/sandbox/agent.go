@@ -37,7 +37,7 @@ func AgentSpec(image, worktree, placeholder string, limits Limits, network strin
 		},
 		Network: network,
 		Workdir: "/work",
-		Env:     []string{"PYTHONDONTWRITEBYTECODE=1"},
+		Env:     []string{"PYTHONDONTWRITEBYTECODE=1", "PYTHONPYCACHEPREFIX=/tmp/pycache"},
 		Limits:  limits,
 		Labels:  labels,
 	}

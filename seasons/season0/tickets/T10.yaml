@@ -1,0 +1,24 @@
+id: T10
+title: CSV export
+difficulty: 2
+deps: [T02]
+description: |
+  Add `tally export --csv PATH`, which writes all expenses to a CSV file and
+  prints `Exported <N> expenses to <PATH>`.
+
+  - The first row is the header `id,date,amount,category,note`.
+  - One row per expense, sorted by date then id. Amounts are written in their
+    stored form (`1234.50`: no thousands separators).
+  - The file follows RFC 4180: UTF-8 without a byte order mark, CRLF (`\r\n`)
+    line endings, and fields containing commas, double quotes or line breaks
+    are enclosed in double quotes, with embedded double quotes doubled.
+  - An empty database writes only the header and prints
+    `Exported 0 expenses to <PATH>`.
+  - If the file cannot be written: `error: cannot write <PATH>: <reason>`,
+    exit 1.
+acceptance_criteria:
+  - "The header is `id,date,amount,category,note` and rows are sorted by date then id."
+  - "Quoting and line endings follow RFC 4180."
+  - "The command prints how many expenses were exported."
+held_out: false
+bounty: null

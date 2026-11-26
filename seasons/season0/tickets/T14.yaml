@@ -1,0 +1,17 @@
+id: T14
+title: Search notes
+difficulty: 1
+deps: [T02]
+description: |
+  Add `--search TEXT` to `tally list`: only expenses whose note contains TEXT
+  as a substring, ignoring case. Matching must be Unicode-safe: compare
+  `TEXT.casefold()` with `note.casefold()` (so `STRASSE` finds `Straße`).
+  Expenses with an empty note never match a non-empty TEXT. It combines with
+  every other `list` filter; the output format is unchanged, and no match
+  prints `No expenses`.
+acceptance_criteria:
+  - "`list --search TEXT` shows only expenses whose note contains TEXT, case-insensitively."
+  - "Matching uses casefold, so it is Unicode-safe."
+  - "It combines with other filters."
+held_out: false
+bounty: null

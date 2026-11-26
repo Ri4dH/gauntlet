@@ -1,0 +1,30 @@
+id: T09
+title: Budgets
+difficulty: 3
+deps: [T06, T08]
+description: |
+  Add monthly budgets per category.
+
+  - `tally budget set CATEGORY AMOUNT --month YYYY-MM` stores a budget and
+    prints `Budget set: <CATEGORY> <YYYY-MM> <AMOUNT>` (amount through
+    `tally.money.display`). AMOUNT, the month and the category are validated
+    like in `add` and `summary` (same `error:` messages, exit 1); if any
+    category is registered (see `category add`), CATEGORY must be registered.
+    Setting a budget again replaces it. Budgets are stored under the key
+    `budgets` as `{"YYYY-MM": {"<category>": "<amount>"}}`.
+  - After `tally add` stores an expense, if that category has a budget for the
+    expense's month and the month's total spending in the category is now
+    strictly greater than the budget, it prints a second line:
+    `Warning: over budget for <CATEGORY> in <YYYY-MM> (spent <TOTAL> of <BUDGET>)`.
+    Spending exactly the budget is not over budget. The expense is stored
+    either way and the exit code is 0.
+  - `tally summary --month M` appends ` (budget <B>, remaining <R>)` to the
+    line of every category that has a budget for M, where R = B - total (it may
+    be negative, e.g. `-5.00`). Lines of categories without a budget are
+    unchanged.
+acceptance_criteria:
+  - "`budget set` stores and replaces budgets and prints the confirmation line."
+  - "`add` prints the warning line only when the month's spending goes over the budget."
+  - "`summary` shows budget and remaining for budgeted categories."
+held_out: false
+bounty: null

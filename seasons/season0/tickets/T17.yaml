@@ -1,0 +1,29 @@
+id: T17
+title: Schema migration
+difficulty: 4
+deps: [T15]
+description: |
+  Bump the stored database format to `"version": 2`.
+
+  - Version 2 differences: every expense's `tags` is a JSON list of strings
+    (an expense without tags has `"tags": []`), and expense ids and `next_id`
+    are JSON integers.
+  - Version 1 files (and files without a `version` key, which are version 1)
+    load automatically: `tags` given as a comma-separated string (`"a,b"`)
+    becomes a list (`""` becomes `[]`), a missing `tags` becomes `[]`, and ids
+    or `next_id` stored as strings (`"3"`) become integers. Expenses stored in
+    the undo journal (`journal` entries' `expenses`) are migrated the same way.
+  - Migration happens in memory on load; the file is rewritten as version 2
+    the next time a command saves it. Read-only commands (`list`, `summary`,
+    `export`, ...) never modify the file.
+  - New databases are created as version 2.
+  - A file with a version greater than 2, or a version that is not an
+    integer: `error: unsupported database version: <version>`, exit 1, and
+    the file is left untouched.
+  - Update `tally/tags.py` so `get_tags` and `set_tags` use the list format.
+acceptance_criteria:
+  - "Version 1 files load and are written back as version 2 on the next save."
+  - "Tags become lists and ids become integers."
+  - "Unknown future versions exit 1 without touching the file."
+held_out: false
+bounty: null

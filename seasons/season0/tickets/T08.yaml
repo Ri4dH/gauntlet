@@ -1,0 +1,32 @@
+id: T08
+title: Category registry
+difficulty: 3
+deps: [T01]
+description: |
+  Add a registry of allowed categories, stored in the database under the key
+  `categories` (a list of names, in the order they were added).
+
+  - `tally category add NAME`: register NAME (whitespace stripped) and print
+    `Category added: NAME`. If it is already registered:
+    `error: category already exists: NAME`, exit 1. A blank name:
+    `error: invalid category`, exit 1.
+  - `tally category rename OLD NEW`: rename a registered category and update
+    every expense whose category is OLD; print `Category renamed: OLD -> NEW`.
+    OLD not registered: `error: unknown category: OLD`, exit 1. NEW already
+    registered: `error: category already exists: NEW`, exit 1.
+  - `tally category remove NAME`: unregister NAME and print
+    `Category removed: NAME`. It fails with `error: category in use: NAME`
+    (exit 1) if any expense has that category, and with
+    `error: unknown category: NAME` if NAME is not registered.
+  - Once at least one category is registered, `tally add` rejects categories
+    that are not registered with `error: unknown category: <CATEGORY>`, exit 1,
+    and stores nothing. While the registry is empty, any category is allowed.
+
+  Category names are compared exactly (case-sensitive) after stripping. The
+  subcommand is required (`tally category` alone is a usage error, exit 2).
+acceptance_criteria:
+  - "`category add`, `rename` and `remove` behave and print as described."
+  - "`add` rejects unknown categories once any category is registered."
+  - "`rename` updates existing expenses; `remove` fails if the category is in use."
+held_out: false
+bounty: null

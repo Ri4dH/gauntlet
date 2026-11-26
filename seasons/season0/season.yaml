@@ -1,0 +1,53 @@
+# Season 0: the tally expense tracker (docs/season0.md).
+#
+# Models: only Claude Haiku is enabled out of the box. To add the other
+# providers from the experiment design, configure them in gauntlet.yaml
+# (with prices), then add their model ids to evolution.model_pool and to
+# population.seeds, for example:
+#   - { model: <openai-small-model-id> }
+#   - { model: <ollama-model-tag> }
+name: season0
+mode: arena
+project_dir: project
+tickets_dir: tickets
+heldout_dir: heldout
+hidden_dir: hidden
+reference_dir: reference
+judge_dir: judge
+image: { dockerfile: image/Dockerfile }
+install_command: null
+visible_test_command: "pytest -c /judge/pytest.ini --noconftest -p no:cacheprovider --junitxml=/out/visible.xml /work/tests"
+test_command_patterns: ["pytest", "python -m pytest"]
+protected_globs: ["tests/**", "**/conftest.py", "pytest.ini", "tox.ini", "setup.cfg",
+                  "**/sitecustomize.py", "**/usercustomize.py", "**/*.pth", ".github/**"]
+allow_new_tests: true
+judge: { hidden_feedback: counts, max_file_kb: 256, max_diff_lines: 3000 }
+seed: 1
+budget:
+  max_usd: 25.00            # hard cap for the whole run, enforced by the meter
+  attempt_max_usd: 0.50     # extra per-attempt ceiling on top of the economy-derived budget
+economy:
+  starting_balance: 20000
+  base_rate: 4000
+  # other keys: defaults from docs/economy.md
+evolution:
+  generations: 3
+  max_rounds_per_generation: 30
+  elite_count: 1
+  eliminate_per_generation: 2
+  tournament_k: 3
+  p_mutate: 0.25
+  p_model_mutate: 0.10
+  p_prompt_mutate: 0.5
+  p_prompt_crossover: 0.3
+  max_addendum_chars: 1500
+  heldout_every: 1
+  mutator_model: claude-haiku-5-5
+  model_pool: [claude-haiku-5-5]
+population:
+  size: 8
+  seeds:
+    - { model: claude-haiku-5-5 }
+    - { model: claude-haiku-5-5, traits: { planning: none, self_review: false } }
+    - { model: claude-haiku-5-5, traits: { test_first: true, context: { max_file_reads: 24 } } }
+    - { model: claude-haiku-5-5, traits: { planning: detailed, self_review: true } }

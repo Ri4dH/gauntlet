@@ -1,0 +1,26 @@
+diff --git a/tally/commands/delete.py b/tally/commands/delete.py
+new file mode 100644
+index 0000000..6c9d7bd
+--- /dev/null
++++ b/tally/commands/delete.py
+@@ -0,0 +1,20 @@
++"""tally delete: remove an expense."""
++
++from tally import store
++from tally.errors import TallyError
++
++
++def register(subparsers):
++    p = subparsers.add_parser("delete", help="delete an expense")
++    p.add_argument("id", type=int)
++    p.set_defaults(func=run, mutates=True)
++
++
++def run(args):
++    data = store.load(args.db)
++    remaining = [e for e in data["expenses"] if e["id"] != args.id]
++    if len(remaining) == len(data["expenses"]):
++        raise TallyError(f"no expense with id {args.id}")
++    data["expenses"] = remaining
++    store.save(args.db, data)
++    print(f"Deleted #{args.id}")

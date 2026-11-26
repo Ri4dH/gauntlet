@@ -161,11 +161,17 @@ func (j *Judge) exportTree(ctx context.Context, treeish string) (string, error) 
 
 // hiddenCmd renders the hidden test command for paths and a report name.
 func (j *Judge) hiddenCmd(report string, paths []string) string {
+	return RenderCommand(j.o.HiddenCommand, report, paths)
+}
+
+// RenderCommand fills a hidden-test command template: {report} becomes the
+// report file name and {paths} the shell-quoted test paths.
+func RenderCommand(template, report string, paths []string) string {
 	quoted := make([]string, len(paths))
 	for i, p := range paths {
 		quoted[i] = shellQuote(p)
 	}
-	return strings.NewReplacer("{report}", report, "{paths}", strings.Join(quoted, " ")).Replace(j.o.HiddenCommand)
+	return strings.NewReplacer("{report}", report, "{paths}", strings.Join(quoted, " ")).Replace(template)
 }
 
 // ticketDirs returns the container paths of a ticket's hidden test sets that

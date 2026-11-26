@@ -1,0 +1,131 @@
+diff --git a/tally/commands/importing.py b/tally/commands/importing.py
+index 39d7549..fb702a9 100644
+--- a/tally/commands/importing.py
++++ b/tally/commands/importing.py
+@@ -1,7 +1,9 @@
+ """tally import --csv: add expenses from a CSV file, all or nothing."""
+ 
+ import csv
++import json
+ import sys
++from datetime import datetime
+ 
+ from tally import store
+ from tally.dates import parse_date
+@@ -14,11 +16,42 @@ REQUIRED = ["date", "amount", "category"]
+ def register(subparsers):
+     p = subparsers.add_parser("import", help="import expenses from CSV")
+     p.add_argument("--csv", required=True, metavar="PATH", dest="csv_path")
++    p.add_argument("--mapping", metavar="MAP.json", help="column mapping for bank exports")
+     p.set_defaults(func=run, mutates=True)
+ 
+ 
+-def read_rows(path):
+-    """Return (rows, errors): parsed rows and `line N: reason` strings."""
++def load_mapping(path):
++    """Load a mapping file (see the import --mapping documentation)."""
++    try:
++        with open(path, encoding="utf-8") as f:
++            doc = json.load(f)
++        columns = {k: str(v).strip().lower() for k, v in doc["columns"].items()}
++        mapping = {
++            "columns": columns,
++            "date_format": str(doc.get("date_format", "%Y-%m-%d")),
++            "negative_is_expense": bool(doc.get("negative_is_expense", False)),
++            "default_category": str(doc.get("default_category", "")).strip(),
++        }
++    except (OSError, ValueError, KeyError, TypeError, AttributeError):
++        raise TallyError(f"invalid mapping file: {path}") from None
++    for name in ("date", "amount"):
++        if name not in columns:
++            raise TallyError(f"invalid mapping file: {path}")
++    if "category" not in columns and not mapping["default_category"]:
++        raise TallyError(f"invalid mapping file: {path}")
++    return mapping
++
++
++def parse_mapped_date(text, fmt):
++    try:
++        return datetime.strptime(text, fmt).date().isoformat()
++    except ValueError:
++        raise TallyError(f"invalid date: {text}") from None
++
++
++def read_rows(path, mapping=None):
++    """Return (rows, errors, skipped): parsed rows, `line N: reason` strings
++    and the number of rows skipped as non-expenses."""
+     try:
+         f = open(path, encoding="utf-8-sig", newline="")
+     except OSError as exc:
+@@ -27,13 +60,17 @@ def read_rows(path):
+         reader = csv.reader(f)
+         header = next(reader, None) or []
+         columns = [h.strip().lower() for h in header]
++        names = mapping["columns"] if mapping else {n: n for n in REQUIRED + ["note"]}
+         for name in REQUIRED:
+-            if name not in columns:
++            if name in names and names[name] not in columns:
++                raise TallyError(f"missing column: {names[name]}")
++            if name not in names and not (mapping and name == "category"):
+                 raise TallyError(f"missing column: {name}")
+-        index = {}
++        position = {}
+         for i, name in enumerate(columns):
+-            index.setdefault(name, i)
+-        rows, errors = [], []
++            position.setdefault(name, i)
++        index = {field: position[col] for field, col in names.items() if col in position}
++        rows, errors, skipped = [], [], 0
+         start = reader.line_num + 1
+         for record in reader:
+             line, start = start, reader.line_num + 1
+@@ -45,20 +82,38 @@ def read_rows(path):
+                 return record[i] if i is not None and i < len(record) else ""
+ 
+             try:
+-                day = parse_date(field("date").strip())
+-                amount = parse_amount(field("amount"))
+-                category = field("category").strip()
++                if mapping:
++                    day = parse_mapped_date(field("date").strip(), mapping["date_format"])
++                    raw = field("amount").strip()
++                    if mapping["negative_is_expense"]:
++                        if not raw.startswith("-"):
++                            if raw.lstrip("+") and parse_amount(raw.lstrip("+")) is not None:
++                                skipped += 1
++                                continue
++                            raise TallyError(f"invalid amount: {raw}")
++                        try:
++                            amount = parse_amount(raw[1:])
++                        except TallyError:
++                            raise TallyError(f"invalid amount: {raw}") from None
++                    else:
++                        amount = parse_amount(raw)
++                    category = field("category").strip() or mapping["default_category"]
++                else:
++                    day = parse_date(field("date").strip())
++                    amount = parse_amount(field("amount"))
++                    category = field("category").strip()
+                 if not category:
+                     raise TallyError("missing category")
+             except TallyError as exc:
+                 errors.append(f"line {line}: {exc}")
+                 continue
+             rows.append({"date": day, "amount": amount_str(amount), "category": category, "note": field("note")})
+-    return rows, errors
++    return rows, errors, skipped
+ 
+ 
+ def run(args):
+-    rows, errors = read_rows(args.csv_path)
++    mapping = load_mapping(args.mapping) if args.mapping is not None else None
++    rows, errors, skipped = read_rows(args.csv_path, mapping)
+     if errors:
+         for e in errors:
+             print(e, file=sys.stderr)
+@@ -70,3 +125,5 @@ def run(args):
+         data["next_id"] += 1
+     store.save(args.db, data)
+     print(f"Imported {len(rows)} expenses")
++    if skipped:
++        print(f"Skipped {skipped} rows that were not expenses")

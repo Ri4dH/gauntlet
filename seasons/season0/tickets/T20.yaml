@@ -1,0 +1,26 @@
+id: T20
+title: Safe writes
+difficulty: 3
+deps: [T01]
+description: |
+  Make database writes safe.
+
+  - Atomic save: `tally.store.save(path, data)` writes the JSON to a
+    temporary file in the same directory as path, flushes it, then replaces
+    path with `os.replace`. If anything fails, the temporary file is removed,
+    the original file is left untouched, and the exception propagates. No
+    temporary files are left behind after a successful save.
+  - Advisory lock: every command that changes the database (those registered
+    with `mutates=True`) holds a lock file `<db path>.lock` while it runs. The
+    lock is taken by creating the file exclusively (`O_CREAT | O_EXCL`) and is
+    removed when the command ends, whether it succeeds or fails.
+  - If the lock file already exists, the command retries for up to 2 seconds;
+    if it still cannot get the lock it prints `error: database is locked`
+    and exits 1 without changing anything.
+  - Read-only commands do not take the lock.
+acceptance_criteria:
+  - "Saves are atomic and leave no temporary files."
+  - "Mutating commands hold `<db>.lock` and remove it afterwards."
+  - "A second writer waits up to 2 seconds, then exits 1 with `error: database is locked`."
+held_out: false
+bounty: null

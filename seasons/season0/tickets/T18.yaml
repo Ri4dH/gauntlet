@@ -1,0 +1,26 @@
+id: T18
+title: JSON output
+difficulty: 2
+deps: [T06]
+description: |
+  Add `--json` to `tally list` and `tally summary`, printing machine-readable
+  JSON (a single JSON document on stdout) instead of text.
+
+  - Amounts in JSON are strings with exactly two decimals, rounded half up,
+    without thousands separators (`"1234.50"`).
+  - `tally list --json` prints a JSON array with one object per expense, in
+    the same order and with the same filters as the table. Each object has
+    exactly the keys `id` (integer), `date`, `amount`, `category` and `note`.
+    No expenses print `[]`.
+  - `tally summary --month M --json` prints an object
+    `{"month": M, "categories": [...], "total": "<amount>"}`, where
+    `categories` lists `{"category": <name>, "total": "<amount>"}` objects in
+    the same order as the text summary. A month without expenses prints
+    `{"month": M, "categories": [], "total": "0.00"}` and exits 0.
+  - Errors are unchanged (text on stderr, same exit codes).
+acceptance_criteria:
+  - "`list --json` prints an array of expense objects with string amounts."
+  - "`summary --json` prints month, ordered categories and total."
+  - "Amounts are plain two-decimal strings without separators."
+held_out: false
+bounty: null

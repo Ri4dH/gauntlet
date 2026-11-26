@@ -1,0 +1,28 @@
+id: H04
+title: Archive
+difficulty: 3
+deps: []
+description: |
+  Add `tally archive --before D --to PATH`, which moves every expense dated
+  strictly before D from the database to another tally database file at PATH
+  (created if it does not exist), and prints `Archived <N> expenses to <PATH>`.
+
+  - In the archive, moved expenses get new ids from the archive's own
+    `next_id`, in order of date then original id; all other fields are kept.
+  - The move is atomic: the archive is saved first, then the main database;
+    if saving the main database fails, the archive is restored to its
+    previous state (or removed if it did not exist).
+  - PATH must be a different file from the database:
+    `error: the archive must be a different file`, exit 1. D is validated like
+    `add --date`.
+  - When nothing is dated before D it prints `Archived 0 expenses to <PATH>`
+    and changes nothing (the archive file is not created).
+  - `tally undo` undoes an archive: the expenses return to the main database
+    with their original ids, and they are removed from the archive file. It
+    prints `Undid archive`.
+acceptance_criteria:
+  - "Expenses before D move to the archive file with new ids there."
+  - "The move is atomic and PATH must differ from the database."
+  - "`undo` restores archived expenses and removes them from the archive."
+held_out: true
+bounty: null

@@ -1,0 +1,42 @@
+diff --git a/tally/commands/listing.py b/tally/commands/listing.py
+new file mode 100644
+index 0000000..b00466f
+--- /dev/null
++++ b/tally/commands/listing.py
+@@ -0,0 +1,36 @@
++"""tally list: show expenses as a fixed-width table."""
++
++from tally import store
++from tally.money import display
++
++HEADER = f"{'ID':>4}  {'DATE':<10}  {'AMOUNT':>10}  {'CATEGORY':<12}  NOTE"
++
++
++def register(subparsers):
++    p = subparsers.add_parser("list", help="list expenses")
++    p.set_defaults(func=run, mutates=False)
++
++
++def matches(expense, args):
++    """Return True if the expense passes every filter given in args."""
++    return True
++
++
++def format_row(e):
++    return f"{e['id']:>4}  {e['date']:<10}  {display(e['amount']):>10}  {e['category']:<12}  {e['note']}".rstrip()
++
++
++def selected(data, args):
++    """Expenses that pass the filters, sorted by date then id."""
++    rows = sorted(data["expenses"], key=lambda e: (e["date"], e["id"]))
++    return [e for e in rows if matches(e, args)]
++
++
++def run(args):
++    rows = selected(store.load(args.db), args)
++    if not rows:
++        print("No expenses")
++        return
++    print(HEADER)
++    for e in rows:
++        print(format_row(e))

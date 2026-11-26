@@ -1,0 +1,118 @@
+diff --git a/tally/commands/add.py b/tally/commands/add.py
+index ff25617..957974a 100644
+--- a/tally/commands/add.py
++++ b/tally/commands/add.py
+@@ -7,6 +7,7 @@ from tally.currency import parse_currency
+ from tally.dates import parse_date, today
+ from tally.errors import TallyError
+ from tally.money import amount_str, display, parse_amount
++from tally.tags import normalize_tags, set_tags
+ 
+ 
+ def register(subparsers):
+@@ -16,6 +17,7 @@ def register(subparsers):
+     p.add_argument("--date", help="YYYY-MM-DD (default: today)")
+     p.add_argument("--note", default="")
+     p.add_argument("--currency", help="three-letter code (default: the base currency)")
++    p.add_argument("--tag", action="append", dest="tags", metavar="TAG", help="tag the expense (repeatable)")
+     p.set_defaults(func=run, mutates=True)
+ 
+ 
+@@ -31,12 +33,14 @@ def run(args):
+     category = parse_category(args.category)
+     day = parse_date(args.date) if args.date is not None else today()
+     currency = parse_currency(args.currency) if args.currency is not None else None
++    tags = normalize_tags(args.tags)
+     data = store.load(args.db)
+     check_known(data, category)
+     expense_id = data["next_id"]
+     expense = {"id": expense_id, "date": day, "amount": amount_str(amount), "category": category, "note": args.note}
+     if currency is not None:
+         expense["currency"] = currency
++    set_tags(expense, tags)
+     data["expenses"].append(expense)
+     data["next_id"] = expense_id + 1
+     store.save(args.db, data)
+diff --git a/tally/commands/listing.py b/tally/commands/listing.py
+index 3b5f77b..cf70cd2 100644
+--- a/tally/commands/listing.py
++++ b/tally/commands/listing.py
+@@ -3,6 +3,7 @@
+ from tally import store
+ from tally.dates import parse_date
+ from tally.money import display
++from tally.tags import get_tags, normalize_tags
+ 
+ HEADER = f"{'ID':>4}  {'DATE':<10}  {'AMOUNT':>10}  {'CATEGORY':<12}  NOTE"
+ 
+@@ -13,6 +14,7 @@ def register(subparsers):
+     p.add_argument("--from", dest="date_from", metavar="DATE", help="only on or after DATE")
+     p.add_argument("--to", dest="date_to", metavar="DATE", help="only on or before DATE")
+     p.add_argument("--search", metavar="TEXT", help="only notes containing TEXT (case-insensitive)")
++    p.add_argument("--tag", action="append", dest="tags", metavar="TAG", help="only expenses with TAG (repeatable)")
+     p.set_defaults(func=run, mutates=False)
+ 
+ 
+@@ -26,6 +28,8 @@ def matches(expense, args):
+         return False
+     if args.search is not None and args.search.casefold() not in expense["note"].casefold():
+         return False
++    if args.tags and not set(args.tags) <= set(get_tags(expense)):
++        return False
+     return True
+ 
+ 
+@@ -35,6 +39,7 @@ def validate(args):
+         args.date_from = parse_date(args.date_from)
+     if args.date_to is not None:
+         args.date_to = parse_date(args.date_to)
++    args.tags = normalize_tags(args.tags)
+ 
+ 
+ def format_row(e):
+diff --git a/tally/tags.py b/tally/tags.py
+new file mode 100644
+index 0000000..dba96cc
+--- /dev/null
++++ b/tally/tags.py
+@@ -0,0 +1,40 @@
++"""Expense tags.
++
++In the version 1 database format, tags are stored on an expense under
++"tags" as one comma-separated string ("food,work"); expenses without tags
++have no "tags" key.
++"""
++
++from tally.errors import TallyError
++
++
++def normalize_tag(text):
++    """Normalize a tag: stripped and lower-case, non-empty, no commas."""
++    tag = text.strip().lower()
++    if not tag or "," in tag:
++        raise TallyError(f"invalid tag: {text}")
++    return tag
++
++
++def normalize_tags(values):
++    """Normalize tags, dropping duplicates but keeping first-seen order."""
++    out = []
++    for v in values or []:
++        tag = normalize_tag(v)
++        if tag not in out:
++            out.append(tag)
++    return out
++
++
++def get_tags(expense):
++    """Return the tags of an expense as a list."""
++    stored = expense.get("tags", "")
++    return [t for t in stored.split(",") if t]
++
++
++def set_tags(expense, tags):
++    """Store tags on an expense."""
++    if tags:
++        expense["tags"] = ",".join(tags)
++    else:
++        expense.pop("tags", None)

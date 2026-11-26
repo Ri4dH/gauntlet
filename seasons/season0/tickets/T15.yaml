@@ -1,0 +1,26 @@
+id: T15
+title: Tags
+difficulty: 2
+deps: [T05]
+description: |
+  Add tags to expenses.
+
+  - `tally add ... --tag X` (repeatable) tags the new expense. Tags are
+    normalized by stripping whitespace and lower-casing; duplicates are
+    dropped, keeping the first occurrence's position. A tag that is empty
+    after stripping or contains a comma: `error: invalid tag: <X>`, exit 1,
+    and nothing is stored.
+  - `tally list --tag X` (repeatable) shows only expenses that have every
+    given tag (X is normalized the same way, so `--tag FOOD` matches `food`).
+    It combines with the other filters; the table format is unchanged.
+  - Storage (database format version 1): tags are stored on the expense under
+    `tags` as one comma-separated string in normalized order (`"food,work"`);
+    expenses without tags have no `tags` key. Put tag handling in
+    `tally/tags.py` (`get_tags(expense) -> list`, `set_tags(expense, tags)`)
+    so the storage format can change later in one place.
+acceptance_criteria:
+  - "`add --tag` stores normalized, de-duplicated tags."
+  - "`list --tag` filters by tags (all given tags must match)."
+  - "Invalid tags exit 1 and store nothing."
+held_out: false
+bounty: null

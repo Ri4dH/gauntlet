@@ -1,0 +1,28 @@
+id: T19
+title: Year-over-year report
+difficulty: 3
+deps: [T06]
+description: |
+  Add `tally report --year YYYY`, which compares every month and category of
+  that year with the same month and category of the previous year.
+
+  - One line per (month, category) that has expenses in YYYY, sorted by month
+    then category name: `<YYYY-MM> <category> <total> <change>`.
+  - total is the month's total in that category, printed through
+    `tally.money.display`.
+  - change compares it with the same month and category one year earlier:
+    `(total - previous) / previous * 100`, computed with Decimal and rounded
+    half up to one decimal place, printed with a `%` sign and a leading `+`
+    when positive (`+12.5%`, `-3.0%`, `0.0%`). When the previous total is 0
+    (no expenses), change is `n/a`.
+  - Categories that only had expenses in the previous year are not listed.
+  - A year without expenses prints `No expenses for YYYY` and exits 0.
+  - `--year` is required (exit 2 if missing) and must be four digits,
+    otherwise `error: invalid year: <value>`, exit 1.
+  - Amounts are used as stored (currencies are not converted).
+acceptance_criteria:
+  - "One line per month and category of the year, sorted by month then category."
+  - "Change is a percentage with one decimal place, `n/a` when the previous value is 0."
+  - "Years without expenses print `No expenses for YYYY`."
+held_out: false
+bounty: null

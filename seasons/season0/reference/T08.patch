@@ -1,0 +1,108 @@
+diff --git a/tally/categories.py b/tally/categories.py
+new file mode 100644
+index 0000000..887bc0e
+--- /dev/null
++++ b/tally/categories.py
+@@ -0,0 +1,15 @@
++"""The category registry."""
++
++from tally.errors import TallyError
++
++
++def registered(data):
++    """Return the registered categories (empty means any category is allowed)."""
++    return data.get("categories", [])
++
++
++def check_known(data, category):
++    """Reject a category that is not registered, once any category is."""
++    names = registered(data)
++    if names and category not in names:
++        raise TallyError(f"unknown category: {category}")
+diff --git a/tally/commands/add.py b/tally/commands/add.py
+index 30f3d30..58b0ef3 100644
+--- a/tally/commands/add.py
++++ b/tally/commands/add.py
+@@ -1,6 +1,7 @@
+ """tally add: record an expense."""
+ 
+ from tally import store
++from tally.categories import check_known
+ from tally.dates import parse_date, today
+ from tally.errors import TallyError
+ from tally.money import amount_str, parse_amount
+@@ -27,6 +28,7 @@ def run(args):
+     category = parse_category(args.category)
+     day = parse_date(args.date) if args.date is not None else today()
+     data = store.load(args.db)
++    check_known(data, category)
+     expense_id = data["next_id"]
+     data["expenses"].append(
+         {"id": expense_id, "date": day, "amount": amount_str(amount), "category": category, "note": args.note}
+diff --git a/tally/commands/category.py b/tally/commands/category.py
+new file mode 100644
+index 0000000..b497935
+--- /dev/null
++++ b/tally/commands/category.py
+@@ -0,0 +1,61 @@
++"""tally category add/rename/remove: manage the category registry."""
++
++from tally import store
++from tally.categories import registered
++from tally.commands.add import parse_category
++from tally.errors import TallyError
++
++
++def register(subparsers):
++    p = subparsers.add_parser("category", help="manage categories")
++    actions = p.add_subparsers(dest="category_command", metavar="ACTION", required=True)
++    a = actions.add_parser("add", help="register a category")
++    a.add_argument("name")
++    a.set_defaults(func=run_add, mutates=True)
++    r = actions.add_parser("rename", help="rename a category and its expenses")
++    r.add_argument("old")
++    r.add_argument("new")
++    r.set_defaults(func=run_rename, mutates=True)
++    d = actions.add_parser("remove", help="remove an unused category")
++    d.add_argument("name")
++    d.set_defaults(func=run_remove, mutates=True)
++
++
++def run_add(args):
++    name = parse_category(args.name)
++    data = store.load(args.db)
++    names = registered(data)
++    if name in names:
++        raise TallyError(f"category already exists: {name}")
++    data["categories"] = names + [name]
++    store.save(args.db, data)
++    print(f"Category added: {name}")
++
++
++def run_rename(args):
++    old, new = parse_category(args.old), parse_category(args.new)
++    data = store.load(args.db)
++    names = registered(data)
++    if old not in names:
++        raise TallyError(f"unknown category: {old}")
++    if new in names:
++        raise TallyError(f"category already exists: {new}")
++    data["categories"] = [new if n == old else n for n in names]
++    for e in data["expenses"]:
++        if e["category"] == old:
++            e["category"] = new
++    store.save(args.db, data)
++    print(f"Category renamed: {old} -> {new}")
++
++
++def run_remove(args):
++    name = parse_category(args.name)
++    data = store.load(args.db)
++    names = registered(data)
++    if name not in names:
++        raise TallyError(f"unknown category: {name}")
++    if any(e["category"] == name for e in data["expenses"]):
++        raise TallyError(f"category in use: {name}")
++    data["categories"] = [n for n in names if n != name]
++    store.save(args.db, data)
++    print(f"Category removed: {name}")

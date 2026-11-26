@@ -1,0 +1,85 @@
+diff --git a/tally/store.py b/tally/store.py
+index 78d6698..0ccb061 100644
+--- a/tally/store.py
++++ b/tally/store.py
+@@ -4,7 +4,7 @@ import json
+ 
+ from tally.errors import TallyError
+ 
+-SCHEMA_VERSION = 1
++SCHEMA_VERSION = 2
+ 
+ 
+ def empty():
+@@ -23,9 +23,35 @@ def load(path):
+         raise TallyError(f"cannot read database {path}: {exc}") from exc
+     if not isinstance(data, dict):
+         raise TallyError(f"cannot read database {path}: not a JSON object")
+-    data.setdefault("version", SCHEMA_VERSION)
++    version = data.get("version", 1)
++    if isinstance(version, bool) or not isinstance(version, int) or not 1 <= version <= SCHEMA_VERSION:
++        raise TallyError(f"unsupported database version: {version}")
+     data.setdefault("expenses", [])
+     data.setdefault("next_id", 1)
++    if version == 1:
++        data = migrate_v1(data)
++    return data
++
++
++def migrate_expense(expense):
++    """Convert a version 1 expense: int id, tags as a list."""
++    e = dict(expense)
++    e["id"] = int(e["id"])
++    tags = e.get("tags", [])
++    if isinstance(tags, str):
++        tags = [t for t in tags.split(",") if t]
++    e["tags"] = list(tags)
++    return e
++
++
++def migrate_v1(data):
++    """Migrate a version 1 database in memory; it is written as version 2 on
++    the next save."""
++    data["expenses"] = [migrate_expense(e) for e in data["expenses"]]
++    data["next_id"] = int(data["next_id"])
++    for entry in data.get("journal", []):
++        entry["expenses"] = [migrate_expense(e) for e in entry.get("expenses", [])]
++    data["version"] = SCHEMA_VERSION
+     return data
+ 
+ 
+diff --git a/tally/tags.py b/tally/tags.py
+index dba96cc..5988ce6 100644
+--- a/tally/tags.py
++++ b/tally/tags.py
+@@ -1,8 +1,8 @@
+ """Expense tags.
+ 
+-In the version 1 database format, tags are stored on an expense under
+-"tags" as one comma-separated string ("food,work"); expenses without tags
+-have no "tags" key.
++Since database format version 2, tags are stored on an expense under "tags"
++as a list of normalized strings. (Version 1 used one comma-separated string;
++tally.store migrates it on load.)
+ """
+ 
+ from tally.errors import TallyError
+@@ -28,13 +28,12 @@ def normalize_tags(values):
+ 
+ def get_tags(expense):
+     """Return the tags of an expense as a list."""
+-    stored = expense.get("tags", "")
+-    return [t for t in stored.split(",") if t]
++    stored = expense.get("tags", [])
++    if isinstance(stored, str):
++        return [t for t in stored.split(",") if t]
++    return list(stored)
+ 
+ 
+ def set_tags(expense, tags):
+     """Store tags on an expense."""
+-    if tags:
+-        expense["tags"] = ",".join(tags)
+-    else:
+-        expense.pop("tags", None)
++    expense["tags"] = list(tags)

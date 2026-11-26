@@ -104,10 +104,15 @@ func (e *Error) Error() string {
 
 // run executes git in dir with the hardened environment.
 func (g *Git) run(ctx context.Context, dir string, stdin []byte, args ...string) (string, error) {
+	return g.runEnv(ctx, dir, stdin, nil, args...)
+}
+
+// runEnv is run with extra environment variables.
+func (g *Git) runEnv(ctx context.Context, dir string, stdin []byte, extraEnv []string, args ...string) (string, error) {
 	full := append(g.baseArgs(), args...)
 	cmd := exec.CommandContext(ctx, g.bin, full...)
 	cmd.Dir = dir
-	cmd.Env = g.env
+	cmd.Env = append(append([]string(nil), g.env...), extraEnv...)
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
 	}

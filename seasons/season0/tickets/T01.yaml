@@ -1,0 +1,36 @@
+id: T01
+title: Add expense
+difficulty: 1
+deps: []
+description: |
+  Add the command `tally add AMOUNT CATEGORY [--date YYYY-MM-DD] [--note TEXT]`.
+
+  It appends an expense to the database and prints `Added #<id>`, where <id>
+  is the database's `next_id`; `next_id` then increases by one.
+
+  - AMOUNT is digits with an optional decimal point followed by one or two
+    digits (`12`, `12.5`, `12.50`). It must be greater than zero. Anything else
+    (signs, exponents, three or more decimals, `nan`, letters) is rejected with
+    `error: invalid amount: <AMOUNT>` on stderr and exit code 1. The amount is
+    parsed with decimal.Decimal and stored as a string with exactly two
+    decimals (`12.5` is stored as `"12.50"`).
+  - CATEGORY is stored with surrounding whitespace removed. A category that is
+    empty after stripping is rejected with `error: invalid category`, exit 1.
+  - `--date` must be a real calendar date in YYYY-MM-DD form, otherwise
+    `error: invalid date: <DATE>`, exit 1. Without `--date` the expense gets
+    today's date.
+  - `--note` is stored as given (default: empty string). Notes and categories
+    may contain any Unicode text.
+
+  Each stored expense has the keys `id` (int), `date`, `amount`, `category`
+  and `note`. Put shared helpers where later commands can reuse them:
+  `tally.money.parse_amount(text) -> Decimal` and
+  `tally.dates.parse_date(text) -> str`.
+  Invalid input must leave the database unchanged.
+acceptance_criteria:
+  - "`tally add 12.5 food` prints `Added #1` and stores amount \"12.50\", category \"food\"."
+  - "Ids increase by one per expense and come from `next_id`."
+  - "Invalid amounts, empty categories and invalid dates exit 1 with an `error:` message and store nothing."
+  - "Without `--date` the expense is dated today."
+held_out: false
+bounty: null

@@ -69,7 +69,9 @@ func (cr *ContainerRunner) Run(ctx context.Context, spec RunSpec) ([]ExecOutcome
 	}
 	h, err := cr.Engine.Start(ctx, sandbox.Spec{
 		Image: cr.Image, Mounts: mounts, Network: sandbox.NetworkNone, Workdir: "/judge",
-		Env:    []string{"PYTHONPATH=/work", "PYTHONDONTWRITEBYTECODE=1"},
+		// PYTHONPYCACHEPREFIX keeps Python (and pytest's assertion rewriter)
+		// from reading stale bytecode caches inside the read-only mounts.
+		Env:    []string{"PYTHONPATH=/work", "PYTHONDONTWRITEBYTECODE=1", "PYTHONPYCACHEPREFIX=/tmp/pycache"},
 		Limits: cr.Limits, Labels: map[string]string{"gauntlet.role": "judge"},
 	})
 	if err != nil {

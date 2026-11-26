@@ -1,0 +1,30 @@
+id: T02
+title: List expenses
+difficulty: 1
+deps: [T01]
+description: |
+  Add the command `tally list`, which prints all expenses as a fixed-width
+  table sorted by date, then by id.
+
+  The first line is a header, then one line per expense. Using Python format
+  specs, the header is
+
+      f"{'ID':>4}  {'DATE':<10}  {'AMOUNT':>10}  {'CATEGORY':<12}  NOTE"
+
+  and each row is
+
+      f"{id:>4}  {date:<10}  {amount:>10}  {category:<12}  {note}"
+
+  with trailing whitespace removed from every line. Columns are separated by
+  two spaces; values longer than their column are printed in full (never
+  truncated). The amount is shown through `tally.money.display(amount)`, which
+  for now returns the stored two-decimal string.
+
+  When there are no expenses (including when the database file does not
+  exist) it prints exactly `No expenses`.
+acceptance_criteria:
+  - "The header and rows follow the format above exactly."
+  - "Rows are sorted by date ascending, then id ascending."
+  - "An empty database prints `No expenses` and exits 0."
+held_out: false
+bounty: null

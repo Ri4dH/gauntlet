@@ -1,0 +1,9 @@
+[project]
+name = "tally"
+version = "0.1.0"
+description = "A small command-line expense tracker"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+tally = "tally.cli:main"

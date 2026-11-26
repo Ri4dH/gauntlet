@@ -1,0 +1,29 @@
+id: H01
+title: Split expense
+difficulty: 3
+deps: []
+description: |
+  Add `tally split ID CATEGORY=AMOUNT [CATEGORY=AMOUNT ...]`, which replaces
+  one expense with several expenses whose amounts add up exactly to it.
+
+  - Each part is `CATEGORY=AMOUNT` (split on the last `=`); the category and
+    amount are validated like in `tally add`. A part without `=`:
+    `error: invalid part: <part>`, exit 1. Fewer than two parts:
+    `error: need at least two parts`, exit 1.
+  - If the category registry is in use, every part's category must be
+    registered (`error: unknown category: <name>`).
+  - The amounts must add up exactly (Decimal) to the original amount,
+    otherwise `error: split amounts must add up to <amount>` (amount through
+    `tally.money.display`), exit 1.
+  - Unknown ID: `error: no expense with id <ID>`, exit 1.
+  - On success the original expense is removed and the new ones take its
+    place, with new ids from `next_id` in argument order. They keep the
+    original's date, note, tags and currency. It prints
+    `Split #<ID> into #<a>, #<b>, ...`.
+  - Any error leaves the database unchanged.
+acceptance_criteria:
+  - "The original is replaced by one expense per part, in argument order, with new ids."
+  - "Amounts must add up exactly to the original."
+  - "Errors exit 1 and change nothing."
+held_out: true
+bounty: null

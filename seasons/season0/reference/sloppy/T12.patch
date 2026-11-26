@@ -1,0 +1,90 @@
+diff --git a/tally/commands/recurring.py b/tally/commands/recurring.py
+new file mode 100644
+index 0000000..1ff4e7e
+--- /dev/null
++++ b/tally/commands/recurring.py
+@@ -0,0 +1,84 @@
++"""tally recurring add/materialize: weekly and monthly recurring expenses."""
++
++import calendar
++from datetime import date, timedelta
++
++from tally import store
++from tally.commands.add import parse_category
++from tally.dates import parse_date
++from tally.money import amount_str, parse_amount
++
++
++def register(subparsers):
++    p = subparsers.add_parser("recurring", help="recurring expenses")
++    actions = p.add_subparsers(dest="recurring_command", metavar="ACTION", required=True)
++    a = actions.add_parser("add", help="add a recurring expense")
++    a.add_argument("amount")
++    a.add_argument("category")
++    a.add_argument("--every", required=True, choices=["weekly", "monthly"])
++    a.add_argument("--start", required=True, help="YYYY-MM-DD")
++    a.add_argument("--note", default="")
++    a.set_defaults(func=run_add, mutates=True)
++    m = actions.add_parser("materialize", help="create the expenses that are due")
++    m.add_argument("--until", required=True, help="YYYY-MM-DD")
++    m.set_defaults(func=run_materialize, mutates=True)
++
++
++def run_add(args):
++    amount = parse_amount(args.amount)
++    category = parse_category(args.category)
++    start = parse_date(args.start)
++    data = store.load(args.db)
++    rule_id = data.get("next_recurring_id", 1)
++    data.setdefault("recurring", []).append({
++        "id": rule_id, "amount": amount_str(amount), "category": category, "note": args.note,
++        "every": args.every, "start": start, "last": None,
++    })
++    data["next_recurring_id"] = rule_id + 1
++    store.save(args.db, data)
++    print(f"Added recurring #{rule_id}")
++
++
++def next_month(d):
++    """The same day next month, clamped to the month's last day."""
++    year, month = (d.year + 1, 1) if d.month == 12 else (d.year, d.month + 1)
++    return date(year, month, min(d.day, calendar.monthrange(year, month)[1]))
++
++
++def occurrence(rule, k):
++    """The k-th occurrence of a rule (k = 0 is the start date)."""
++    d = date.fromisoformat(rule["start"])
++    if rule["every"] == "weekly":
++        return d + timedelta(weeks=k)
++    for _ in range(k):
++        d = next_month(d)
++    return d
++
++
++def due(rule, until):
++    """Occurrences after the rule's last materialized date, up to until."""
++    last = date.fromisoformat(rule["last"]) if rule.get("last") else None
++    out, k = [], 0
++    while (d := occurrence(rule, k)) <= until:
++        if last is None or d > last:
++            out.append(d)
++        k += 1
++    return out
++
++
++def run_materialize(args):
++    until = date.fromisoformat(parse_date(args.until))
++    data = store.load(args.db)
++    new = []
++    for rule in sorted(data.get("recurring", []), key=lambda r: r["id"]):
++        dates = due(rule, until)
++        new += [(d, rule) for d in dates]
++        if dates:
++            rule["last"] = dates[-1].isoformat()
++    new.sort(key=lambda item: (item[0], item[1]["id"]))
++    for d, rule in new:
++        data["expenses"].append({"id": data["next_id"], "date": d.isoformat(), "amount": rule["amount"],
++                                 "category": rule["category"], "note": rule["note"]})
++        data["next_id"] += 1
++    store.save(args.db, data)
++    print(f"Materialized {len(new)} expenses")

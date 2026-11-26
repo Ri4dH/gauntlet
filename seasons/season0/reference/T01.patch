@@ -1,0 +1,107 @@
+diff --git a/tally/commands/add.py b/tally/commands/add.py
+new file mode 100644
+index 0000000..30f3d30
+--- /dev/null
++++ b/tally/commands/add.py
+@@ -0,0 +1,36 @@
++"""tally add: record an expense."""
++
++from tally import store
++from tally.dates import parse_date, today
++from tally.errors import TallyError
++from tally.money import amount_str, parse_amount
++
++
++def register(subparsers):
++    p = subparsers.add_parser("add", help="record an expense")
++    p.add_argument("amount")
++    p.add_argument("category")
++    p.add_argument("--date", help="YYYY-MM-DD (default: today)")
++    p.add_argument("--note", default="")
++    p.set_defaults(func=run, mutates=True)
++
++
++def parse_category(text):
++    category = text.strip()
++    if not category:
++        raise TallyError("invalid category")
++    return category
++
++
++def run(args):
++    amount = parse_amount(args.amount)
++    category = parse_category(args.category)
++    day = parse_date(args.date) if args.date is not None else today()
++    data = store.load(args.db)
++    expense_id = data["next_id"]
++    data["expenses"].append(
++        {"id": expense_id, "date": day, "amount": amount_str(amount), "category": category, "note": args.note}
++    )
++    data["next_id"] = expense_id + 1
++    store.save(args.db, data)
++    print(f"Added #{expense_id}")
+diff --git a/tally/dates.py b/tally/dates.py
+new file mode 100644
+index 0000000..da5d990
+--- /dev/null
++++ b/tally/dates.py
+@@ -0,0 +1,23 @@
++"""Date parsing."""
++
++import re
++from datetime import date
++
++from tally.errors import TallyError
++
++_DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
++
++
++def parse_date(text):
++    """Parse an ISO YYYY-MM-DD date and return it as a string."""
++    if not _DATE.match(text):
++        raise TallyError(f"invalid date: {text}")
++    try:
++        return date.fromisoformat(text).isoformat()
++    except ValueError:
++        raise TallyError(f"invalid date: {text}") from None
++
++
++def today():
++    """Return today's date as YYYY-MM-DD."""
++    return date.today().isoformat()
+diff --git a/tally/money.py b/tally/money.py
+new file mode 100644
+index 0000000..0ad0778
+--- /dev/null
++++ b/tally/money.py
+@@ -0,0 +1,30 @@
++"""Money parsing and display. Amounts are always decimal.Decimal."""
++
++import re
++from decimal import Decimal
++
++from tally.errors import TallyError
++
++CENT = Decimal("0.01")
++_AMOUNT = re.compile(r"^[0-9]+(\.[0-9]{1,2})?$")
++
++
++def parse_amount(text):
++    """Parse a user amount: digits, optional point, at most two decimals, > 0."""
++    s = text.strip()
++    if not _AMOUNT.match(s):
++        raise TallyError(f"invalid amount: {text}")
++    value = Decimal(s)
++    if value <= 0:
++        raise TallyError(f"invalid amount: {text}")
++    return value.quantize(CENT)
++
++
++def amount_str(value):
++    """Return the storage form of an amount: exactly two decimals."""
++    return str(Decimal(value).quantize(CENT))
++
++
++def display(value):
++    """Return an amount as shown to users."""
++    return amount_str(value)

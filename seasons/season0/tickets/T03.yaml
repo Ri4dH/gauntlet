@@ -1,0 +1,19 @@
+id: T03
+title: Delete expense
+difficulty: 1
+deps: [T01]
+description: |
+  Add the command `tally delete ID`, which removes the expense with that id and
+  prints `Deleted #<ID>`.
+
+  - ID must be an integer; anything else is a usage error (exit 2).
+  - If no expense has that id, print `error: no expense with id <ID>` to
+    stderr and exit 1 without changing the database.
+  - Deleting never changes `next_id`: ids are never reused, so an expense
+    added after a deletion always gets a new id.
+acceptance_criteria:
+  - "`tally delete 2` removes expense 2 and prints `Deleted #2`."
+  - "Unknown ids exit 1 with `error: no expense with id <ID>` and change nothing."
+  - "Non-integer ids are a usage error (exit 2)."
+held_out: false
+bounty: null

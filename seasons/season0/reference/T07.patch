@@ -1,0 +1,28 @@
+diff --git a/tally/money.py b/tally/money.py
+index 0ad0778..6b38065 100644
+--- a/tally/money.py
++++ b/tally/money.py
+@@ -1,7 +1,7 @@
+ """Money parsing and display. Amounts are always decimal.Decimal."""
+ 
+ import re
+-from decimal import Decimal
++from decimal import ROUND_HALF_UP, Decimal
+ 
+ from tally.errors import TallyError
+ 
+@@ -25,6 +25,13 @@ def amount_str(value):
+     return str(Decimal(value).quantize(CENT))
+ 
+ 
++def format_amount(value):
++    """Format an amount for output: two decimals rounded half up, with a
++    comma as thousands separator (Decimal math throughout)."""
++    q = Decimal(value).quantize(CENT, rounding=ROUND_HALF_UP)
++    return f"{q:,.2f}"
++
++
+ def display(value):
+     """Return an amount as shown to users."""
+-    return amount_str(value)
++    return format_amount(value)

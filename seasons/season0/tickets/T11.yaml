@@ -1,0 +1,35 @@
+id: T11
+title: CSV import
+difficulty: 3
+deps: [T01]
+description: |
+  Add `tally import --csv PATH`, which adds every row of a CSV file as an
+  expense, all or nothing.
+
+  - The first row is a header. Column names are matched case-insensitively
+    after stripping whitespace, in any order. `date`, `amount` and `category`
+    are required; if one is missing, print `error: missing column: <name>`
+    (checked in that order) and exit 1. `note` is optional (default empty);
+    other columns (such as `id` from `tally export`) are ignored.
+  - The file is UTF-8; a byte order mark at the start is ignored. Standard CSV
+    quoting is supported, including quoted fields that span several lines.
+  - Each row is validated with the same rules as `tally add`: the date must be
+    a valid YYYY-MM-DD date and the amount a valid amount (both after
+    stripping whitespace), and the category must not be blank. Rows whose
+    fields are all blank are skipped. Categories are not checked against the
+    category registry.
+  - If any row is invalid, nothing is imported. Every invalid row is reported
+    on stderr as `line <N>: <reason>`, in file order, where N is the line on
+    which the row starts (the header is line 1) and reason is
+    `invalid date: <value>`, `invalid amount: <value>` or `missing category`
+    (the first problem of the row, checked in that order). Then print
+    `error: nothing imported: <count> invalid rows` and exit 1.
+  - Otherwise every row becomes an expense, with new ids assigned from
+    `next_id` in file order, and it prints `Imported <N> expenses`.
+  - An unreadable file: `error: cannot read <PATH>: <reason>`, exit 1.
+acceptance_criteria:
+  - "Valid files import every row in order and print `Imported <N> expenses`."
+  - "Any invalid row imports nothing and reports `line N: reason` for every invalid row."
+  - "Missing required columns exit 1 with `error: missing column: <name>`."
+held_out: false
+bounty: null

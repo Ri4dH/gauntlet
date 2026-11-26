@@ -1,0 +1,147 @@
+diff --git a/tally/commands/add.py b/tally/commands/add.py
+index 15eea18..ff25617 100644
+--- a/tally/commands/add.py
++++ b/tally/commands/add.py
+@@ -3,6 +3,7 @@
+ from tally import store
+ from tally.budgets import budget_for, spent
+ from tally.categories import check_known
++from tally.currency import parse_currency
+ from tally.dates import parse_date, today
+ from tally.errors import TallyError
+ from tally.money import amount_str, display, parse_amount
+@@ -14,6 +15,7 @@ def register(subparsers):
+     p.add_argument("category")
+     p.add_argument("--date", help="YYYY-MM-DD (default: today)")
+     p.add_argument("--note", default="")
++    p.add_argument("--currency", help="three-letter code (default: the base currency)")
+     p.set_defaults(func=run, mutates=True)
+ 
+ 
+@@ -28,12 +30,14 @@ def run(args):
+     amount = parse_amount(args.amount)
+     category = parse_category(args.category)
+     day = parse_date(args.date) if args.date is not None else today()
++    currency = parse_currency(args.currency) if args.currency is not None else None
+     data = store.load(args.db)
+     check_known(data, category)
+     expense_id = data["next_id"]
+-    data["expenses"].append(
+-        {"id": expense_id, "date": day, "amount": amount_str(amount), "category": category, "note": args.note}
+-    )
++    expense = {"id": expense_id, "date": day, "amount": amount_str(amount), "category": category, "note": args.note}
++    if currency is not None:
++        expense["currency"] = currency
++    data["expenses"].append(expense)
+     data["next_id"] = expense_id + 1
+     store.save(args.db, data)
+     print(f"Added #{expense_id}")
+diff --git a/tally/commands/summary.py b/tally/commands/summary.py
+index 181bdda..31419e5 100644
+--- a/tally/commands/summary.py
++++ b/tally/commands/summary.py
+@@ -5,22 +5,35 @@ from decimal import Decimal
+ 
+ from tally import store
+ from tally.budgets import budget_for
++from tally.currency import converted, load_rates
+ from tally.dates import parse_month
++from tally.errors import TallyError
+ from tally.money import display
+ 
+ 
+ def register(subparsers):
+     p = subparsers.add_parser("summary", help="totals per category for a month")
+     p.add_argument("--month", required=True, help="YYYY-MM")
++    p.add_argument("--rates", metavar="PATH", help="exchange rates JSON file")
+     p.set_defaults(func=run, mutates=False)
+ 
+ 
+-def totals_for(data, month):
+-    """Return {category: Decimal total} for expenses in month."""
++def totals_for(data, month, rates=None):
++    """Return {category: Decimal total} for expenses in month.
++
++    rates is (base, {code: rate}) or None. Converted amounts are summed
++    unrounded; rounding happens only when they are displayed."""
+     totals = defaultdict(Decimal)
+     for e in data["expenses"]:
+-        if e["date"][:7] == month:
+-            totals[e["category"]] += Decimal(e["amount"])
++        if e["date"][:7] != month:
++            continue
++        if rates is not None:
++            amount = converted(e, *rates)
++        elif "currency" in e:
++            raise TallyError("--rates is required for foreign currency expenses")
++        else:
++            amount = Decimal(e["amount"])
++        totals[e["category"]] += amount
+     return dict(totals)
+ 
+ 
+@@ -31,8 +44,9 @@ def ordered(totals):
+ 
+ def run(args):
+     month = parse_month(args.month)
++    rates = load_rates(args.rates) if args.rates is not None else None
+     data = store.load(args.db)
+-    totals = totals_for(data, month)
++    totals = totals_for(data, month, rates)
+     if not totals:
+         print(f"No expenses for {month}")
+         return
+diff --git a/tally/currency.py b/tally/currency.py
+new file mode 100644
+index 0000000..d7f67a1
+--- /dev/null
++++ b/tally/currency.py
+@@ -0,0 +1,48 @@
++"""Currencies and exchange rates."""
++
++import json
++import re
++from decimal import Decimal, InvalidOperation
++
++from tally.errors import TallyError
++
++_CODE = re.compile(r"^[A-Za-z]{3}$")
++
++
++def parse_currency(text):
++    """Parse a three-letter currency code (returned upper-case)."""
++    if not _CODE.match(text):
++        raise TallyError(f"invalid currency: {text}")
++    return text.upper()
++
++
++def load_rates(path):
++    """Load a rates file: {"base": "USD", "rates": {"EUR": "1.10"}}.
++
++    A rate is how many units of the base currency one unit is worth. Returns
++    (base, {code: Decimal}). Numbers are read as Decimal, never float.
++    """
++    try:
++        with open(path, encoding="utf-8") as f:
++            doc = json.load(f, parse_float=Decimal, parse_int=Decimal)
++        base = parse_currency(doc["base"])
++        rates = {}
++        for code, value in doc["rates"].items():
++            rate = Decimal(str(value))
++            if not rate.is_finite() or rate <= 0:
++                raise ValueError(code)
++            rates[parse_currency(code)] = rate
++    except (OSError, ValueError, KeyError, TypeError, AttributeError, InvalidOperation, TallyError):
++        raise TallyError(f"invalid rates file: {path}") from None
++    return base, rates
++
++
++def converted(expense, base, rates):
++    """Return the expense amount in the base currency (unrounded)."""
++    amount = Decimal(expense["amount"])
++    code = expense.get("currency")
++    if code is None or code == base:
++        return amount
++    if code not in rates:
++        raise TallyError(f"no rate for {code}")
++    return amount * rates[code]

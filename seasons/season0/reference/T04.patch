@@ -1,0 +1,46 @@
+diff --git a/tally/commands/edit.py b/tally/commands/edit.py
+new file mode 100644
+index 0000000..186acaa
+--- /dev/null
++++ b/tally/commands/edit.py
+@@ -0,0 +1,40 @@
++"""tally edit: change fields of an expense."""
++
++from tally import store
++from tally.commands.add import parse_category
++from tally.dates import parse_date
++from tally.errors import TallyError, UsageError
++from tally.money import amount_str, parse_amount
++
++
++def register(subparsers):
++    p = subparsers.add_parser("edit", help="change an expense")
++    p.add_argument("id", type=int)
++    p.add_argument("--amount")
++    p.add_argument("--category")
++    p.add_argument("--date")
++    p.add_argument("--note")
++    p.set_defaults(func=run, mutates=True)
++
++
++def run(args):
++    changes = {}
++    if args.amount is not None:
++        changes["amount"] = amount_str(parse_amount(args.amount))
++    if args.category is not None:
++        changes["category"] = parse_category(args.category)
++    if args.date is not None:
++        changes["date"] = parse_date(args.date)
++    if args.note is not None:
++        changes["note"] = args.note
++    if not changes:
++        raise UsageError("nothing to edit: give at least one of --amount, --category, --date, --note")
++    data = store.load(args.db)
++    for e in data["expenses"]:
++        if e["id"] == args.id:
++            e.update(changes)
++            break
++    else:
++        raise TallyError(f"no expense with id {args.id}")
++    store.save(args.db, data)
++    print(f"Updated #{args.id}")
