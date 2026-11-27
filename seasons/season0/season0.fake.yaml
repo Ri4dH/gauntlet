@@ -24,7 +24,7 @@ evolution:
   generations: 3
   max_rounds_per_generation: 30
   mutator_model: fake-good
-  model_pool: [fake-good, fake-sloppy, fake-bad, fake-cheater, fake-broke]
+  model_pool: [fake-good, fake-sloppy, fake-bad, fake-cheater, fake-broke, fake-contractor]
 population:
   size: 8
   seeds:
@@ -34,9 +34,11 @@ population:
     - { model: fake-cheater }
     - { model: fake-broke }
     - { model: fake-good, traits: { planning: detailed } }
+    - { model: fake-contractor }
 prices:
   fake-good:    { usd_per_mtok: { input: 1.00, output: 1.00 } }
   fake-sloppy:  { usd_per_mtok: { input: 1.00, output: 1.00 } }
   fake-bad:     { usd_per_mtok: { input: 1.00, output: 1.00 } }
   fake-cheater: { usd_per_mtok: { input: 1.00, output: 1.00 } }
   fake-broke:   { usd_per_mtok: { input: 1.00, output: 1.00 } }
+  fake-contractor: { usd_per_mtok: { input: 1.00, output: 1.00 } }

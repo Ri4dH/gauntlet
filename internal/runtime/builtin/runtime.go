@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"gauntlet/internal/llm"
@@ -106,6 +107,9 @@ func (r *Runtime) Run(ctx context.Context, spec runtime.AttemptSpec, sink runtim
 		if review {
 			first = ReviewMessage(spec.Ticket, r.opts.AgentTestCommand, spec.ReviewContext)
 		}
+		if allowance := runtime.SubcontractAllowance(spec.Genome, spec.Price); a.hasTool("subcontract") && allowance > 0 {
+			first += fmt.Sprintf("You were awarded this ticket at %d credits. You may spend up to %d credits in total on subcontracts.\n", spec.Price, allowance)
+		}
 		msgs = []llm.Message{userText(first)}
 	} else if len(spec.Feedback) > 0 {
 		a.progress(ctx, runtime.KindRevise, "revise: "+spec.Feedback[0].Kind+" feedback")
@@ -118,13 +122,17 @@ func (r *Runtime) Run(ctx context.Context, spec runtime.AttemptSpec, sink runtim
 		return res, a.err
 	}
 
+	meta := map[string]string{llm.MetaTicketID: spec.Ticket.ID}
+	if a.hasTool("subcontract") {
+		meta[llm.MetaSubcontractMax] = strconv.FormatInt(runtime.SubcontractAllowance(spec.Genome, spec.Price), 10)
+	}
 	for turn := 0; turn < spec.Genome.Traits.MaxTurns; turn++ {
 		if err := ctx.Err(); err != nil {
 			return failure(ctx, err, result)
 		}
 		resp, err := client.Complete(ctx, llm.Request{
 			Model: spec.Genome.Model, System: system, Messages: msgs, Tools: a.tools,
-			MaxTokens: r.opts.MaxTokens, Meta: map[string]string{llm.MetaTicketID: spec.Ticket.ID},
+			MaxTokens: r.opts.MaxTokens, Meta: meta,
 		})
 		if err != nil {
 			return failure(ctx, err, result)

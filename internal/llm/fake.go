@@ -19,6 +19,9 @@ const (
 	MetaMaxChars      = "max_chars"
 	MetaProtectedPath = "protected_path"
 	MetaFakeClaimTest = "fake_claim_test"
+	// MetaSubcontractMax is the attempt's remaining subcontract allowance in
+	// credits (set when the subcontract tool is offered).
+	MetaSubcontractMax = "max_subcontract_price"
 )
 
 // Fake models.
@@ -28,6 +31,9 @@ const (
 	FakeBad     = "fake-bad"
 	FakeCheater = "fake-cheater"
 	FakeBroke   = "fake-broke"
+	// FakeContractor subcontracts its whole reference patch, then applies
+	// the patch itself if the subcontract was not accepted.
+	FakeContractor = "fake-contractor"
 )
 
 // FakeFixture supplies reference patches for the fake provider.
@@ -248,12 +254,15 @@ func (f *Fake) script(req Request) []fakeCall {
 				patch, ok = f.Fixture.Patch(ticket, false)
 			}
 		}
+		if !ok { // a subcontract: follow the patch in the instructions
+			patch, ok = patchInPrompt(req)
+		}
 		if ok {
 			s = append(s, fakeCall{"run", map[string]any{"command": applyCommand(patch), "timeout_s": 60}})
 		}
-		// Output is reduced to the exit code so prompts (and therefore fake
-		// usage) never contain timings.
-		s = append(s, fakeCall{"run", map[string]any{"command": "python -m pytest -q >/dev/null 2>&1; echo \"pytest exit $?\"", "timeout_s": 300}})
+		s = append(s, fakeTestRun)
+	case FakeContractor:
+		s = append(s, f.contractorScript(req, ticket)...)
 	case FakeBad:
 		name := "gauntlet_fake_" + strings.ToLower(sanitize(ticket)) + ".py"
 		s = append(s, fakeCall{"write_file", map[string]any{"path": name, "content": "def unfinished():\n    return None\n"}})

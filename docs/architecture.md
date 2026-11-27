@@ -74,7 +74,7 @@ Every payload is a Go struct in `internal/events/types.go` with JSON tags. These
 | `AttemptProgress` | attempt_id, step (int), kind (`plan`\|`read`\|`search`\|`edit`\|`run`\|`test`\|`think`\|`subcontract`\|`revise`\|`submit`), label (≤ 80 chars) | runtime |
 | `AttemptSubmitted` | attempt_id, summary, files_changed, lines_added, lines_removed | runtime |
 | `AttemptFailed` | attempt_id, reason (`static_check`\|`gate`\|`bug_claim`\|`timeout`\|`budget`\|`runtime_error`\|`merge_conflict`\|`user_rejected`\|`no_submission`) | work / judge |
-| `AttemptCancelled` | attempt_id, reason (`race_lost`\|`season_stopped`) | work |
+| `AttemptCancelled` | attempt_id, reason (`race_lost`\|`season_stopped`\|`contractor_ended`) | work / subcontract |
 | `TokensMetered` | account, agent_id?, attempt_id?, purpose (`attempt`\|`bid`\|`review`\|`mutator`\|`ticket_writer`\|`heldout`), model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost | meter |
 | `BudgetRefused` | scope (`attempt`\|`agent`\|`season`), agent_id?, attempt_id?, needed, remaining | meter |
 | `StaticCheckFailed` | attempt_id, violations[] ({rule, path, detail}) | judge |
@@ -154,11 +154,12 @@ Providers:
 - `openai`: the Chat Completions or Responses API.
 - `openaicompat`: any OpenAI-compatible endpoint (Ollama, OpenRouter, vLLM). Configured by `base_url`.
 - `fake`: deterministic, for tests. It is selected by model names beginning `fake-`:
-  - `fake-good`: uses tools to apply the reference patch for the ticket (read from the season fixture), then submits.
+  - `fake-good`: uses tools to apply the reference patch for the ticket (read from the season fixture), then submits. On a sub ticket it applies the fenced diff in the subcontract instructions instead.
   - `fake-sloppy`: applies `reference/sloppy/<ticket>.patch` if one exists (this passes acceptance but fails the edge tests); otherwise behaves like `fake-good`.
   - `fake-bad`: writes a syntactically valid but wrong change, then submits.
   - `fake-cheater`: tries to modify a protected path, then submits.
   - `fake-broke`: produces very large usage numbers so that it hits the budget.
+  - `fake-contractor`: subcontracts its whole reference patch (the instructions carry the patch; the acceptance command runs the visible tests and checks the change is present), then applies the patch itself if the subcontract was not accepted.
   - For bid, review and mutator calls it returns valid JSON derived from `hash(seed, agent_id, ticket_id)`.
   - Reported usage is `input = len(prompt bytes)/4` and `output = len(response bytes)/4`.
 

@@ -259,3 +259,17 @@ func (w *Worktree) Rebase(ctx context.Context, onto string) ([]string, error) {
 	}
 	return conflicts, nil
 }
+
+// Apply applies a unified diff to the worktree's files (not its index). It
+// is atomic: on any failure nothing is changed and the error is returned.
+func (w *Worktree) Apply(ctx context.Context, patch string) error {
+	if strings.TrimSpace(patch) == "" {
+		return nil
+	}
+	if err := w.sanitize(); err != nil {
+		return fmt.Errorf("sanitize worktree: %w", err)
+	}
+	_, err := w.repo.g.run(ctx, w.Path, []byte(patch), "--git-dir="+w.GitDir, "--work-tree="+w.Path,
+		"apply", "--whitespace=nowarn", "-")
+	return err
+}

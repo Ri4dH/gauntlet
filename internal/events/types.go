@@ -297,7 +297,7 @@ type AttemptCancelled struct {
 
 // Validate implements Validator.
 func (p AttemptCancelled) Validate() error {
-	return oneOf("reason", p.Reason, "race_lost", "season_stopped")
+	return oneOf("reason", p.Reason, "race_lost", "season_stopped", "contractor_ended")
 }
 
 // TokensMetered records one metered LLM call.

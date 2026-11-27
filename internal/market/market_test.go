@@ -176,3 +176,21 @@ func TestFakeProviderBidsAreDeterministic(t *testing.T) {
 		t.Fatal("same seed, different event logs")
 	}
 }
+
+func TestStatsCountSubcontractsButNotSubAttempts(t *testing.T) {
+	s := NewStats()
+	for _, p := range []events.Payload{
+		&events.AttemptStarted{AttemptID: "a1", TicketID: "T01", AgentID: "boss"},
+		&events.TicketCreated{TicketID: "SUB-001", Kind: "sub"},
+		&events.SubcontractPosted{SubID: "a1-s1", ContractorAttemptID: "a1", SubTicketID: "SUB-001"},
+		&events.SubcontractAwarded{SubID: "a1-s1", AgentID: "sub"},
+		&events.AttemptStarted{AttemptID: "a1-s1", TicketID: "SUB-001", AgentID: "sub"},
+		&events.SubcontractSettled{SubID: "a1-s1", Accepted: true},
+	} {
+		s.Apply(p)
+	}
+	boss, sub := s.Get("boss"), s.Get("sub")
+	if boss.Attempts != 1 || boss.SubsGiven != 1 || sub.Attempts != 0 || sub.SubsTaken != 1 || sub.SubcontractAcceptanceRate() != 1 {
+		t.Fatalf("boss %+v, sub %+v", boss, sub)
+	}
+}

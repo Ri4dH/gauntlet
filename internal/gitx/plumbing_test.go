@@ -161,3 +161,31 @@ func TestApplyPatch(t *testing.T) {
 		t.Fatal("re-applying the same patch should fail")
 	}
 }
+
+func TestWorktreeApplyIsAtomic(t *testing.T) {
+	ctx := context.Background()
+	g := newGit(t)
+	r, base := initRepo(t, g)
+	head := commitOn(t, r, base, "fix2", map[string]string{"calc.py": "def add(a, b):\n    return a + b\n", "new.txt": "n\n"})
+	patch, err := r.Diff(ctx, base, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wt, err := r.CreateWorktree(ctx, filepath.Join(t.TempDir(), "wt"), "apply-wt", base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := wt.Apply(ctx, patch); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(wt.Path, "new.txt")); string(b) != "n\n" {
+		t.Fatalf("new.txt = %q", b)
+	}
+	// Applying again fails and leaves the files as they were.
+	if err := wt.Apply(ctx, patch); err == nil {
+		t.Fatal("re-applying the same patch should fail")
+	}
+	if b, _ := os.ReadFile(filepath.Join(wt.Path, "calc.py")); string(b) != "def add(a, b):\n    return a + b\n" {
+		t.Fatalf("calc.py = %q", b)
+	}
+}

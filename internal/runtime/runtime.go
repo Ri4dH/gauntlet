@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"gauntlet/internal/evolution"
+	"gauntlet/internal/ledger"
 	"gauntlet/internal/llm"
 	"gauntlet/internal/sandbox"
 )
@@ -82,8 +83,11 @@ type AttemptSpec struct {
 	Container          sandbox.Handle
 	Workspace          Workspace
 	Budget             int64 // credits
-	Feedback           []Feedback
-	Tools              ToolHost // nil hides tools that need it
+	// Price is the agreed price of the attempt (0 if none). It bounds
+	// subcontract spending (subcontract_policy.max_share).
+	Price    int64
+	Feedback []Feedback
+	Tools    ToolHost // nil hides tools that need it
 	// Session continues an earlier Run of the same attempt (revise turns).
 	// Nil on the first turn.
 	Session *Session
@@ -183,4 +187,13 @@ func MatchesTestCommand(cmd string, patterns []string) bool {
 // ReviewBudgetKey is the meter budget key of a review session.
 func ReviewBudgetKey(attemptID, reviewerID string) string {
 	return "review:" + attemptID + ":" + reviewerID
+}
+
+// SubcontractAllowance is the most an attempt may spend on subcontracts in
+// total: floor(max_share × price). It is 0 when subcontracting is disabled.
+func SubcontractAllowance(g evolution.Genome, price int64) int64 {
+	if !g.SubcontractPolicy.Enabled || price <= 0 {
+		return 0
+	}
+	return ledger.FloorMul(g.SubcontractPolicy.MaxShare, price)
 }

@@ -15,6 +15,17 @@ type AgentStats struct {
 	Merged      int   // verified merges (MergeSucceeded)
 	EscapedBugs int   // BugAttributed to the agent
 	CostTotal   int64 // token cost paid by the agent (all purposes)
+	// Subcontract counters: posted as contractor, taken as subcontractor,
+	// and taken work that was accepted.
+	SubsGiven, SubsTaken, SubsAccepted int
+}
+
+// SubcontractAcceptanceRate is accepted / taken (0 when none were taken).
+func (s AgentStats) SubcontractAcceptanceRate() float64 {
+	if s.SubsTaken == 0 {
+		return 0
+	}
+	return float64(s.SubsAccepted) / float64(s.SubsTaken)
 }
 
 // AvgCostPerMerged returns cost_total / max(1, merged).
@@ -27,6 +38,8 @@ func (s AgentStats) AvgCostPerMerged() int64 {
 type Stats struct {
 	Agents       map[string]*AgentStats
 	attemptAgent map[string]string
+	subTickets   map[string]bool   // tickets of kind sub
+	subTaker     map[string]string // sub id -> subcontractor
 	modelCost    map[string]int64
 	modelCalls   map[string]int64
 }
@@ -34,7 +47,7 @@ type Stats struct {
 // NewStats returns empty stats.
 func NewStats() *Stats {
 	return &Stats{Agents: map[string]*AgentStats{}, attemptAgent: map[string]string{},
-		modelCost: map[string]int64{}, modelCalls: map[string]int64{}}
+		subTickets: map[string]bool{}, subTaker: map[string]string{}, modelCost: map[string]int64{}, modelCalls: map[string]int64{}}
 }
 
 // BuildStats folds stored events.
@@ -78,9 +91,28 @@ func (s *Stats) ModelAvgCallCost(model string) int64 {
 // Apply folds one payload.
 func (s *Stats) Apply(p events.Payload) {
 	switch e := p.(type) {
+	case *events.TicketCreated:
+		if e.Kind == "sub" {
+			s.subTickets[e.TicketID] = true
+		}
 	case *events.AttemptStarted:
 		s.attemptAgent[e.AttemptID] = e.AgentID
-		s.agent(e.AgentID).Attempts++
+		// Work on a sub ticket is judged by its acceptance command, not by
+		// merging, so it does not count toward reliability.
+		if !s.subTickets[e.TicketID] {
+			s.agent(e.AgentID).Attempts++
+		}
+	case *events.SubcontractPosted:
+		if a, ok := s.attemptAgent[e.ContractorAttemptID]; ok {
+			s.agent(a).SubsGiven++
+		}
+	case *events.SubcontractAwarded:
+		s.subTaker[e.SubID] = e.AgentID
+		s.agent(e.AgentID).SubsTaken++
+	case *events.SubcontractSettled:
+		if a, ok := s.subTaker[e.SubID]; ok && e.Accepted {
+			s.agent(a).SubsAccepted++
+		}
 	case *events.AttemptCancelled:
 		if a, ok := s.attemptAgent[e.AttemptID]; ok && e.Reason == "race_lost" {
 			s.agent(a).Attempts--

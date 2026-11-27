@@ -45,6 +45,7 @@ type Market struct {
 	escalations map[string]int
 	attempts    map[string]*attempt
 	fixEscrow   map[string]string // fix ticket -> bug id whose clawback funds it
+	subs        map[string]*subcontract
 }
 
 // New returns a Market.
@@ -59,6 +60,7 @@ func (m *Market) reset() {
 	m.escalations = map[string]int{}
 	m.attempts = map[string]*attempt{}
 	m.fixEscrow = map[string]string{}
+	m.subs = map[string]*subcontract{}
 }
 
 // Config returns the economy parameters.
