@@ -103,6 +103,9 @@ type AttemptSpec struct {
 const (
 	ModeAttempt = ""
 	ModeReview  = "review"
+	// ModeHeldout is a held-out evaluation run: a normal attempt billed to
+	// the system account (purpose heldout), with no market around it.
+	ModeHeldout = "heldout"
 )
 
 // Session is the state a runtime carries between Run calls of one attempt:

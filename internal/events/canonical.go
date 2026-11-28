@@ -11,9 +11,11 @@ import (
 )
 
 // isVolatileKey reports whether a payload key is excluded from determinism
-// hashes: wall-clock timestamps and durations.
+// hashes: wall-clock timestamps and durations, and the run identifier
+// (SeasonStarted.season_id), which differs between two runs of the same
+// season and seed.
 func isVolatileKey(k string) bool {
-	return k == "ts" || k == "duration_ms" || strings.HasPrefix(k, "wall_")
+	return k == "ts" || k == "duration_ms" || k == "season_id" || strings.HasPrefix(k, "wall_")
 }
 
 // CanonicalPayload returns the payload with volatile keys removed (at every

@@ -42,7 +42,7 @@ type Event struct {
 - SQLite table `events(seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE, type TEXT, ts TEXT, season_id TEXT, generation INT, round INT, actor TEXT, payload TEXT)`.
 - Exactly one writer goroutine serializes appends. `Append(ctx, events...)` is atomic for a batch.
 - Interface: `Append`, `ReadFrom(seq, limit)`, `Subscribe(fromSeq) <-chan Event`, `Hash(seasonID)`.
-  - `Hash` is a SHA-256 over `type + canonical payload`, in sequence order. Fields named `ts`, `duration_ms` and `wall_*` are excluded.
+  - `Hash` is a SHA-256 over `type + canonical payload`, in sequence order. Fields named `ts`, `duration_ms`, `wall_*` and `season_id` are excluded (`season_id` is the run ID, which differs between two runs of the same season and seed).
 - Projections are rebuilt by folding from sequence 0. Snapshots are optional and only a performance optimization.
 
 ### Event catalogue
@@ -137,6 +137,15 @@ emit SeasonEnded
 - the season budget cap has been reached
 
 A round acts as a barrier: merges happen at the barrier, in a deterministic order. This keeps fake-provider runs deterministic even though attempts run in parallel.
+
+How the parallel parts stay deterministic:
+- Bids are collected with one goroutine per agent. Attempts run in parallel, and each attempt's first turn, static checks and gate (with its gate retries) run in that attempt's goroutine; `main` does not move until the barrier, so these results do not depend on each other.
+- Each goroutine records into its own event buffer (the recorder is chosen by the context), and the buffers are flushed in a fixed order: bids by agent ID, attempts in award order, held-out runs by genome and ticket. Buffered events keep the time they were recorded.
+- A `subcontract` call blocks until the round is quiescent (every other running attempt is blocked in a subcontract call or finished). The blocked calls then run one at a time, lowest award order first. Only the attempt whose call just finished runs between two quiescent points, so the order of subcontracts, and the idle agents they draw on, are the same in every run.
+- System-paid calls fund and charge the `system` account in one ledger operation, so parallel held-out runs never interleave.
+- Review, the merge queue, regression and settlement run sequentially at the barrier.
+
+`done(gen)` also treats a ticket as finished when it is `unassignable`, or waits on a dependency that is.
 
 ## LLM layer (`internal/llm`)
 
@@ -243,7 +252,7 @@ runtimes:
 
 ## Git (`internal/gitx`)
 
-- The season repo lives at `<data>/runs/<season>/<gen>/repo`. Branch `main` is created from the fixture's base commit.
+- Each run lives at `<data>/runs/<run_id>/` (run ID `<season>-s<seed>-<arm>-<NNN>`): `events.db`, one `repo` whose `main` is reset to the fixture's base commit at every generation, the judge's per-run copy of `hidden/` (re-copied each generation, since verified bug claims are added to it), and `g<gen>/worktrees/<attempt_id>`.
 - Every merge is a **single squashed commit** on `main` with trailers `Gauntlet-Attempt: <attempt_id>`, `Gauntlet-Agent: <agent_id>` and `Gauntlet-Ticket: <ticket_id>`.
 - Operations: `CreateWorktree`, `Diff(base, head)`, `SquashMerge`, `Rebase`, `BisectRun(good, bad, cmd)`, `RemoveWorktree`.
 

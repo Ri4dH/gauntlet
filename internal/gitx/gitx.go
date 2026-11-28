@@ -88,6 +88,7 @@ func (g *Git) baseArgs() []string {
 		"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "commit.gpgsign=false",
 		"-c", "core.excludesFile=" + g.excludes, "-c", "core.autocrlf=false", "-c", "core.symlinks=true",
 		"-c", "protocol.file.allow=always", "-c", "diff.renames=false", "-c", "init.defaultBranch=main",
+		"-c", "gc.auto=0", "-c", "maintenance.auto=false",
 	}
 }
 

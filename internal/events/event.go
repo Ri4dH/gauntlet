@@ -187,6 +187,7 @@ func (b *Buffer) Record(_ context.Context, actor string, p Payload) error {
 	if err := ev.Validate(); err != nil {
 		return err
 	}
+	ev.TS = time.Now().UTC() // when it happened, not when it was flushed
 	b.mu.Lock()
 	b.events = append(b.events, ev)
 	b.mu.Unlock()

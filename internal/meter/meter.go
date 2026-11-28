@@ -77,6 +77,7 @@ type Ledger interface {
 	Balance(a ledger.Account) int64
 	Transfer(ctx context.Context, actor string, m ledger.Move) error
 	EnsureFunded(ctx context.Context, a ledger.Account, amount int64, ref string) (int64, error)
+	FundedTransfer(ctx context.Context, actor string, m ledger.Move, mintRef string) error
 }
 
 // Config configures a Meter.
@@ -302,17 +303,18 @@ func (m *Meter) charge(ctx context.Context, r *Reservation, u llm.Usage, cost in
 	if cost == 0 {
 		return nil
 	}
-	if payer == ledger.System {
-		if _, err := m.ledger.EnsureFunded(ctx, ledger.System, cost, "system_topup"); err != nil {
-			return fmt.Errorf("fund system account: %w", err)
-		}
-	}
 	ref := s.AttemptID
 	if ref == "" {
 		ref = s.Purpose
 	}
 	move := ledger.Move{From: payer, To: ledger.Provider, Amount: cost, Reason: ledger.ReasonTokenCost, Ref: ref}
-	if err := m.ledger.Transfer(ctx, actor, move); err != nil {
+	var err error
+	if payer == ledger.System {
+		err = m.ledger.FundedTransfer(ctx, actor, move, "system_topup")
+	} else {
+		err = m.ledger.Transfer(ctx, actor, move)
+	}
+	if err != nil {
 		return fmt.Errorf("charge token cost: %w", err)
 	}
 	return nil

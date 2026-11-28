@@ -54,6 +54,9 @@ commands:
          [--season FILE | --workspace FILE] a season or workspace file against it
   season validate <dir>          validate a season fixture (needs Docker)
          [--config season.yaml]
+  season run <dir>               run an Arena season (needs Docker); prints the run ID
+         [--config season.yaml] [--global gauntlet.yaml] [--seed N | --seeds 1,2,3]
+         [--control respawn|static] [--data-dir DIR]
 `)
 }
 

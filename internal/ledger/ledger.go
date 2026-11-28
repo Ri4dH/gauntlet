@@ -235,6 +235,22 @@ func (l *Ledger) EnsureFunded(ctx context.Context, a Account, amount int64, ref 
 	return short, l.transferLocked(ctx, events.ActorSystem, Move{From: Mint, To: a, Amount: short, Reason: ReasonMint, Ref: ref})
 }
 
+// FundedTransfer mints whatever m.From lacks to cover m (reason mint, ref
+// mintRef), then applies m, both under one lock. Concurrent callers paying
+// from the same funded account (the system account during parallel
+// held-out runs) therefore never see each other's half-done charges, and
+// every charge mints exactly its own shortfall.
+func (l *Ledger) FundedTransfer(ctx context.Context, actor string, m Move, mintRef string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if short := m.Amount - l.b.Balance(m.From); short > 0 {
+		if err := l.transferLocked(ctx, events.ActorSystem, Move{From: Mint, To: m.From, Amount: short, Reason: ReasonMint, Ref: mintRef}); err != nil {
+			return err
+		}
+	}
+	return l.transferLocked(ctx, actor, m)
+}
+
 // Release moves the entire balance of an escrow account to to, with the
 // given reason, and returns the amount moved (0 if the escrow is empty).
 func (l *Ledger) Release(ctx context.Context, actor, escrowRef string, to Account, reason Reason, ref string) (int64, error) {

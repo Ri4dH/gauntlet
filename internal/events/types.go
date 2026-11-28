@@ -59,6 +59,7 @@ type GenerationStats struct {
 	PopulationComposition      map[string]int   `json:"population_composition"`
 	SystemCostUSD              float64          `json:"system_cost_usd"`
 	AgentBalances              map[string]int64 `json:"agent_balances,omitempty"`
+	AgentFitness               map[string]int64 `json:"agent_fitness,omitempty"`
 }
 
 // GenerationEnded marks the end of a generation.

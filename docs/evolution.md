@@ -106,18 +106,18 @@ population:
     - { model: claude-sonnet-5-5, traits: { planning: detailed } }
 ```
 
-If there are fewer seeds than `size`, the remaining slots are filled by **mutating** seeds round-robin (no crossover). Every agent gets a deterministic name built from `adjective-animal` word lists (seeded) plus `-g<generation>`, for example `brisk-otter-g1`.
+If there are fewer seeds than `size`, the remaining slots are filled by **mutating** seeds round-robin (no crossover, and no prompt mutation, since there is no performance to show the mutator yet). Every agent gets a deterministic name built from `adjective-animal` word lists (seeded) plus `-g<generation>`, for example `brisk-otter-g1`.
 
 ## Generation lifecycle (Arena)
 
 1. **Reset:** fresh repo from the fixture base commit; the full non-held-out ticket set; `starting_balance` for every living agent; mint the client's funds.
 2. **Run rounds** (see `architecture.md`) until the generation is done.
 3. **Held-out evaluation** (every `heldout_every` generations; default 1):
-   - Each surviving genome attempts each held-out ticket **alone**: no market, no review, starting from the full reference implementation.
+   - Each surviving genome attempts each held-out ticket **alone**: no market, no review, starting from the full reference implementation. A genome shared by several living agents is evaluated once, by the agent with the lowest ID.
    - It's judged by that ticket's acceptance and edge tests together.
    - Paid by `system` (`purpose: heldout`).
    - Emit `HeldoutResult`. This gives a clean measure of each genome, separate from the market.
-4. **Fitness and ranking** (see `economy.md`), then emit `GenerationEnded` with the stats.
+4. **Fitness and ranking** (see `economy.md`), then emit `GenerationEnded` with the stats (which also carry each agent's balance and fitness).
 5. **Selection:**
    - `elite_count` (default 1): the top genomes survive unchanged.
    - Bankrupt agents were already eliminated during the generation.
@@ -134,7 +134,7 @@ If there are fewer seeds than `size`, the remaining slots are filled by **mutati
    4. **Prompt mutation** with probability `p_prompt_mutate` (0.5), using the mutator (below).
    5. **Dedupe:** if the child's hash equals that of any living genome, force one more trait mutation, up to 5 tries.
    6. Emit `GenomeBred` and `AgentSpawned`.
-7. Go to the next generation.
+7. Go to the next generation. Selection and breeding are skipped after the last generation.
 
 ### Mutator (system LLM call, `purpose: mutator`, model `evolution.mutator_model`)
 

@@ -17,16 +17,26 @@ import (
 
 func seasonCmd(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: gauntlet season validate <dir> [--config season.yaml]")
+		fmt.Fprintln(stderr, "usage: gauntlet season validate|run <dir> [flags]")
 		return 2
 	}
 	switch args[0] {
 	case "validate":
 		return seasonValidate(args[1:], stdout, stderr)
+	case "run":
+		return seasonRun(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "gauntlet season %s: not implemented yet\n", args[0])
 		return 1
 	}
+}
+
+// splitDir takes a leading positional directory so flags may follow it.
+func splitDir(args []string) (string, []string) {
+	if len(args) > 0 && len(args[0]) > 0 && args[0][0] != '-' {
+		return args[0], args[1:]
+	}
+	return "", args
 }
 
 func seasonValidate(args []string, stdout, stderr io.Writer) int {
