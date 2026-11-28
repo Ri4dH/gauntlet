@@ -169,6 +169,8 @@ func (m *Market) CollectBids(ctx context.Context, clients ClientFor, tickets []T
 	var bids []Bid
 	for _, t := range tickets {
 		for _, b := range ordered {
+			// Each bid costs tokens, so use the balance as it is now.
+			b.Balance = m.ledger.Balance(ledger.AgentAccount(b.ID))
 			if !m.Eligible(t, b) {
 				continue
 			}

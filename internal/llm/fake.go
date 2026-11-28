@@ -43,6 +43,16 @@ type FakeFixture interface {
 	Patch(ticketID string, sloppy bool) (patch string, ok bool)
 }
 
+// FakeReadiness may also be implemented by a FakeFixture. The fakes that
+// apply reference patches (fake-good, fake-sloppy, fake-contractor) bid on
+// a ticket only when its patch would apply to the code as it is now, the
+// way a competent agent looks at the repository before bidding. Reference
+// patches are written against the tickets in topological order, so a
+// ticket can open before the code its patch builds on has merged.
+type FakeReadiness interface {
+	PatchApplies(ticketID string, sloppy bool) bool
+}
+
 // Fake is the deterministic provider selected by models named fake-*.
 // Identical requests always produce identical responses.
 type Fake struct {
@@ -118,6 +128,9 @@ func (f *Fake) bid(req Request) ([]Block, error) {
 	bounty, err := strconv.ParseInt(req.Meta[MetaBounty], 10, 64)
 	if err != nil || bounty <= 0 {
 		return nil, fmt.Errorf("fake provider: bid request needs meta %q", MetaBounty)
+	}
+	if f.declines(req) {
+		return []Block{TextBlock(`{"bid": false, "price": 0, "confidence": 0, "est_tokens": 1, "rationale": "fake: no patch that applies"}`)}, nil
 	}
 	h := f.hash(req.Meta[MetaAgentID], req.Meta[MetaTicketID])
 	price := bounty * int64(60+h%41) / 100
@@ -336,4 +349,33 @@ func lastUserText(req Request) string {
 		return s.String()
 	}
 	return ""
+}
+
+// declines reports whether a patch-applying fake passes on a ticket: it has
+// a fixture, the ticket is not a subcontract (whose patch comes in the
+// instructions), and there is no reference patch for it or the patch does
+// not apply right now.
+func (f *Fake) declines(req Request) bool {
+	ticket := req.Meta[MetaTicketID]
+	switch req.Model {
+	case FakeGood, FakeSloppy, FakeContractor:
+	default:
+		return false
+	}
+	if f.Fixture == nil || strings.HasPrefix(ticket, "SUB-") {
+		return false
+	}
+	sloppy := req.Model == FakeSloppy
+	if _, ok := f.Fixture.Patch(ticket, false); !ok {
+		return true
+	}
+	if r, ok := f.Fixture.(FakeReadiness); ok {
+		if sloppy {
+			if _, has := f.Fixture.Patch(ticket, true); !has {
+				sloppy = false
+			}
+		}
+		return !r.PatchApplies(ticket, sloppy)
+	}
+	return false
 }

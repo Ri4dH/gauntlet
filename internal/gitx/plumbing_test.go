@@ -210,3 +210,16 @@ func TestLiveDiffLeavesTheIndexAlone(t *testing.T) {
 		t.Error("LiveDiff changed the worktree's index")
 	}
 }
+
+func TestPatchApplies(t *testing.T) {
+	ctx := context.Background()
+	repo, base := initRepo(t, newGit(t))
+	good := "--- a/calc.py\n+++ b/calc.py\n@@ -1,2 +1,2 @@\n def add(a, b):\n-    return a - b\n+    return a + b\n"
+	bad := "--- a/calc.py\n+++ b/calc.py\n@@ -1,2 +1,2 @@\n def add(a, b):\n-    return a * b\n+    return a + b\n"
+	if ok, err := repo.PatchApplies(ctx, base, good); err != nil || !ok {
+		t.Fatalf("good patch: %v %v", ok, err)
+	}
+	if ok, err := repo.PatchApplies(ctx, base, bad); err != nil || ok {
+		t.Fatalf("mismatched patch: %v %v", ok, err)
+	}
+}

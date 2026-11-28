@@ -83,7 +83,10 @@ func (m *Market) RunAuctions(ctx context.Context, openTicketIDs []string, bids [
 			e := float64(b.Price) / m.Reliability(s)
 			effective[b.AgentID] = e
 			c := candidate{bid: b, effective: e, key: rng.Int63()}
-			if !won[b.AgentID] {
+			// The bid's deposit check used the balance at bid time; bids on
+			// later tickets have cost tokens since.
+			affordable := m.ledger.Balance(ledger.AgentAccount(b.AgentID)) >= m.Deposit(b.Price)
+			if !won[b.AgentID] && affordable {
 				cands = append(cands, c)
 			}
 		}

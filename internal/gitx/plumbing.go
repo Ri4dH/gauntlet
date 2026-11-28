@@ -268,3 +268,26 @@ func (r *Repo) ApplyPatch(ctx context.Context, base, patch, message string) (str
 	}
 	return r.CommitTree(ctx, strings.TrimSpace(tree), base, message)
 }
+
+// PatchApplies reports whether a unified diff applies cleanly on top of a
+// commit. Nothing is written: the check runs against a temporary index.
+func (r *Repo) PatchApplies(ctx context.Context, base, patch string) (bool, error) {
+	idx, err := os.CreateTemp("", "gauntlet-index-*")
+	if err != nil {
+		return false, err
+	}
+	idx.Close()
+	os.Remove(idx.Name())
+	defer os.Remove(idx.Name())
+	env := []string{"GIT_INDEX_FILE=" + idx.Name()}
+	gd := "--git-dir=" + r.GitDir
+	if _, err := r.g.runEnv(ctx, r.Dir, nil, env, gd, "read-tree", base); err != nil {
+		return false, err
+	}
+	_, err = r.g.runEnv(ctx, r.Dir, []byte(patch), env, gd, "apply", "--cached", "--check", "--whitespace=nowarn", "-")
+	var gerr *Error
+	if errors.As(err, &gerr) {
+		return false, nil // the patch does not apply
+	}
+	return err == nil, err
+}

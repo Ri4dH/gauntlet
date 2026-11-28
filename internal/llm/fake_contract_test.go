@@ -113,3 +113,50 @@ func TestFakeGoodFollowsPatchInInstructions(t *testing.T) {
 		t.Fatalf("fake-good did not apply the instructed patch: %s", tu.Input)
 	}
 }
+
+// readyFixture is a fixture with a readiness answer per ticket.
+type readyFixture struct {
+	fixture
+	ready map[string]bool
+}
+
+func (r readyFixture) PatchApplies(ticketID string, _ bool) bool { return r.ready[ticketID] }
+
+func TestPatchFakesBidOnlyWhenTheirPatchApplies(t *testing.T) {
+	f := NewFake(1, readyFixture{fixture: fixture{"T01": toyPatch, "T02": toyPatch}, ready: map[string]bool{"T01": true}})
+	bid := func(model, ticket string) bool {
+		t.Helper()
+		resp, err := f.Complete(context.Background(), Request{Model: model, MaxTokens: 400,
+			Meta:     map[string]string{MetaPurpose: "bid", MetaTicketID: ticket, MetaBounty: "4000", MetaAgentID: "a1"},
+			Messages: []Message{{Role: RoleUser, Content: []Block{TextBlock("bid?")}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out struct{ Bid bool }
+		if err := json.Unmarshal([]byte(resp.Text()), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out.Bid
+	}
+	for _, c := range []struct {
+		model, ticket string
+		want          bool
+	}{
+		{FakeGood, "T01", true},        // patch applies now
+		{FakeGood, "T02", false},       // patch exists but does not apply yet
+		{FakeSloppy, "FIX-001", false}, // no reference patch at all
+		{FakeContractor, "T02", false}, // same rule as fake-good
+		{FakeGood, "SUB-001", true},    // the patch comes in the instructions
+		{FakeBad, "FIX-001", true},     // the bad fakes bid on anything
+		{FakeBroke, "T02", true},
+	} {
+		if got := bid(c.model, c.ticket); got != c.want {
+			t.Errorf("%s on %s: bid=%v, want %v", c.model, c.ticket, got, c.want)
+		}
+	}
+	// Without a fixture (unit tests of other packages) every fake bids.
+	f.Fixture = nil
+	if !bid(FakeGood, "FIX-001") {
+		t.Error("a fake without a fixture should bid")
+	}
+}

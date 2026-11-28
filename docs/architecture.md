@@ -170,6 +170,7 @@ Providers:
   - `fake-broke`: produces very large usage numbers so that it hits the budget.
   - `fake-contractor`: subcontracts its whole reference patch (the instructions carry the patch; the acceptance command runs the visible tests and checks the change is present), then applies the patch itself if the subcontract was not accepted.
   - For bid, review and mutator calls it returns valid JSON derived from `hash(seed, agent_id, ticket_id)`.
+  - `fake-good`, `fake-sloppy` and `fake-contractor` bid only on tickets they can do: one with a reference patch that applies to `main` as it is now (the season's fixture checks this with `git apply --check`), or a sub ticket. Reference patches are written against the tickets in topological order, so a ticket can open before the code its patch builds on has merged; without this check the good fakes lose their deposits on such tickets and on fix tickets (which have no reference patch) and go bankrupt. The other fakes bid on everything.
   - Reported usage is `input = len(prompt bytes)/4` and `output = len(response bytes)/4`.
 
 ## Metering (`internal/meter`)

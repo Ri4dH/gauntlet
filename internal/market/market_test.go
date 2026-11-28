@@ -194,3 +194,21 @@ func TestStatsCountSubcontractsButNotSubAttempts(t *testing.T) {
 		t.Fatalf("boss %+v, sub %+v", boss, sub)
 	}
 }
+
+// TestAuctionSkipsWinnersWhoCanNoLongerPayTheDeposit: a bid's deposit check
+// uses the balance at bid time; if the agent's balance has dropped since,
+// the next bidder wins instead of the deposit lock failing.
+func TestAuctionSkipsWinnersWhoCanNoLongerPayTheDeposit(t *testing.T) {
+	w := newWorld(t, nil)
+	w.start([]string{"a", "b"}, Ticket{ID: "T1", Difficulty: 1})
+	bids := []Bid{{TicketID: "T1", AgentID: "a", Price: 1000, Confidence: 0.9, EstTokens: 10},
+		{TicketID: "T1", AgentID: "b", Price: 3000, Confidence: 0.9, EstTokens: 10}}
+	// a's balance drops below its 200-credit deposit after bidding.
+	w.must(w.ledger.Burn(w.ctx, "agent:a", 19900, "spent"))
+	awards, err := w.market.RunAuctions(w.ctx, []string{"T1"}, bids, w.stats(), w.rng, 1)
+	w.must(err)
+	if len(awards) != 1 || awards[0].Winners[0].AgentID != "b" {
+		t.Fatalf("awards = %+v", awards)
+	}
+	w.must(w.market.LockDeposit(w.ctx, "x", "b", "T1", 3000, ""))
+}
