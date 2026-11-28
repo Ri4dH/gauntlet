@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
+	"strings"
 	"sync"
 
 	"gauntlet/internal/gitx"
@@ -18,6 +20,7 @@ import (
 // seasons; real agents never see reference patches.
 type Fixture struct {
 	referenceDir string
+	hiddenDir    string // for llm.FakeClaims (may be empty)
 
 	// repo, if set, answers llm.FakeReadiness against its main branch.
 	repo  *gitx.Repo
@@ -65,6 +68,50 @@ func (f *Fixture) PatchApplies(ticketID string, sloppy bool) bool {
 	f.cache[key] = v
 	f.mu.Unlock()
 	return v
+}
+
+// WithClaims makes the fixture answer llm.FakeClaims from a season's hidden
+// tests: the repro test for a ticket's sloppy patch is its edge test.
+func (f *Fixture) WithClaims(hiddenDir string) *Fixture {
+	f.hiddenDir = hiddenDir
+	return f
+}
+
+// maxClaimBytes matches judge.MaxReproBytes.
+const maxClaimBytes = 6000
+
+// ClaimTest implements llm.FakeClaims: the first edge test file of a ticket
+// that has a sloppy patch.
+func (f *Fixture) ClaimTest(ticketID string) (string, bool) {
+	if f.hiddenDir == "" {
+		return "", false
+	}
+	if _, ok := f.Patch(ticketID, true); !ok {
+		return "", false
+	}
+	dir, err := sandbox.SafeJoin(f.hiddenDir, filepath.Join(ticketID, "edge"))
+	if err != nil {
+		return "", false
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", false
+	}
+	var names []string
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasPrefix(e.Name(), "test_") && strings.HasSuffix(e.Name(), ".py") {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names)
+	if len(names) == 0 {
+		return "", false
+	}
+	data, err := os.ReadFile(filepath.Join(dir, names[0]))
+	if err != nil || len(data) > maxClaimBytes {
+		return "", false
+	}
+	return string(data), true
 }
 
 var patchIDRe = regexp.MustCompile(`^[A-Z][A-Z0-9_-]{0,15}$`)

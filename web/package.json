@@ -1,0 +1,26 @@
+{
+  "name": "gauntlet-ui",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "license": "SEE LICENSE IN ../LICENSE.md",
+  "scripts": {
+    "assets": "node scripts/gen-assets.mjs",
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build && touch dist/.keep",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "e2e": "node e2e/replay.mjs"
+  },
+  "dependencies": {
+    "pixi.js": "^8.23.0",
+    "preact": "^11.2.0",
+    "uplot": "^1.6.32"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  }
+}

@@ -19,6 +19,7 @@ import (
 	"gauntlet/internal/gitx"
 	"gauntlet/internal/sandbox"
 	"gauntlet/internal/season"
+	"gauntlet/web"
 )
 
 const serveUsage = `usage: gauntlet serve --replay <run_id> | --season <dir> [--config season.yaml] [--control respawn|static] [--seed N]
@@ -83,7 +84,7 @@ func serveCmd(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	opts := api.Options{AuthToken: tok, Families: g.ModelFamilies, Colors: familyColors(g)}
+	opts := api.Options{AuthToken: tok, Families: g.ModelFamilies, Colors: familyColors(g), Static: web.Handler()}
 	var ctl *season.Controller
 	var srv *api.Server
 	if *replay != "" {

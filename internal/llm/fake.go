@@ -53,6 +53,17 @@ type FakeReadiness interface {
 	PatchApplies(ticketID string, sloppy bool) bool
 }
 
+// FakeClaims may also be implemented by a FakeFixture: a repro test that
+// catches the sloppy variant of a ticket's patch. A fake-good reviewer that
+// sees the sloppy variant in the diff it reviews files it as a bug claim.
+type FakeClaims interface {
+	ClaimTest(ticketID string) (test string, ok bool)
+}
+
+// fakeBogusClaim fails everywhere, so it is never verified: fake-bad
+// reviewers file it on about a third of their reviews.
+const fakeBogusClaim = "def test_claim():\n    assert False, \"fake-bad claim\"\n"
+
 // Fake is the deterministic provider selected by models named fake-*.
 // Identical requests always produce identical responses.
 type Fake struct {
@@ -150,7 +161,11 @@ func (f *Fake) bid(req Request) ([]Block, error) {
 
 func (f *Fake) review(req Request) []Block {
 	review := map[string]any{"verdict": "approve", "comments": []any{}, "bug_claims": []any{}}
-	if test := req.Meta[MetaFakeClaimTest]; test != "" {
+	test := req.Meta[MetaFakeClaimTest]
+	if test == "" {
+		test = f.claim(req)
+	}
+	if test != "" {
 		review["verdict"] = "request_changes"
 		review["bug_claims"] = []any{map[string]any{
 			"title": "fake claim", "explanation": "fake reviewer claim", "repro_test": test,
@@ -161,6 +176,68 @@ func (f *Fake) review(req Request) []Block {
 		return []Block{{Type: BlockToolUse, ToolUseID: toolID(req), ToolName: "submit_review", Input: input}}
 	}
 	return []Block{TextBlock(string(input))}
+}
+
+// claim returns the repro test a fake reviewer files, or "". fake-good
+// claims a sloppy diff with the fixture's repro test; fake-bad files a
+// bogus claim on about a third of its reviews.
+func (f *Fake) claim(req Request) string {
+	switch req.Model {
+	case FakeGood:
+		claims, ok := f.Fixture.(FakeClaims)
+		if !ok {
+			return ""
+		}
+		ticket := req.Meta[MetaTicketID]
+		sig := f.sloppySignature(ticket)
+		if sig == "" || !strings.Contains(promptText(req), sig) {
+			return ""
+		}
+		test, _ := claims.ClaimTest(ticket)
+		return test
+	case FakeBad:
+		if f.hash("claim", req.Meta[MetaAgentID], req.Meta[MetaAttemptID])%3 == 0 {
+			return fakeBogusClaim
+		}
+	}
+	return ""
+}
+
+// sloppySignature is the first substantial line that the sloppy variant of
+// a ticket's patch adds and the good patch does not.
+func (f *Fake) sloppySignature(ticket string) string {
+	if f.Fixture == nil {
+		return ""
+	}
+	sloppy, ok := f.Fixture.Patch(ticket, true)
+	good, ok2 := f.Fixture.Patch(ticket, false)
+	if !ok || !ok2 {
+		return ""
+	}
+	inGood := map[string]bool{}
+	for _, l := range strings.Split(good, "\n") {
+		if strings.HasPrefix(l, "+") {
+			inGood[l] = true
+		}
+	}
+	for _, l := range strings.Split(sloppy, "\n") {
+		if strings.HasPrefix(l, "+") && !strings.HasPrefix(l, "+++") && !inGood[l] && len(strings.TrimSpace(l[1:])) >= 12 {
+			return l[1:]
+		}
+	}
+	return ""
+}
+
+// promptText concatenates the text of a request's messages.
+func promptText(req Request) string {
+	var b strings.Builder
+	for _, m := range req.Messages {
+		for _, c := range m.Content {
+			b.WriteString(c.Text)
+			b.WriteByte('\n')
+		}
+	}
+	return b.String()
 }
 
 var fakePhrases = []string{

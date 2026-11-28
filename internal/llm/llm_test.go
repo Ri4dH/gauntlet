@@ -3,6 +3,7 @@ package llm
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -279,6 +280,48 @@ func TestFakeMutatorAndReview(t *testing.T) {
 	tu := resp.ToolUses()
 	if len(tu) != 1 || tu[0].ToolName != "submit_review" || !strings.Contains(string(tu[0].Input), "test_x") {
 		t.Fatalf("review = %+v", resp.Content)
+	}
+}
+
+type claimFixture struct{}
+
+func (claimFixture) Patch(ticket string, sloppy bool) (string, bool) {
+	if sloppy {
+		return "+++ b/x.py\n+    return total * 1.1  # sloppy rounding\n", true
+	}
+	return "+++ b/x.py\n+    return total\n", true
+}
+func (claimFixture) ClaimTest(string) (string, bool) { return "def test_rounding(): ...", true }
+
+// TestFakeReviewersFileClaims: fake-good claims only diffs that contain the
+// sloppy variant; fake-bad files bogus claims on some reviews.
+func TestFakeReviewersFileClaims(t *testing.T) {
+	f := NewFake(1, claimFixture{})
+	review := func(model, diff, attempt string) string {
+		req := Request{Model: model, MaxTokens: 400, Tools: []ToolDef{{Name: "submit_review"}},
+			Meta:     map[string]string{MetaPurpose: "review", MetaTicketID: "T01", MetaAgentID: "a1", MetaAttemptID: attempt},
+			Messages: []Message{{Role: RoleUser, Content: []Block{TextBlock("The author's diff:\n" + diff)}}}}
+		resp, err := f.Complete(context.Background(), req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(resp.ToolUses()[0].Input)
+	}
+	if got := review(FakeGood, "+    return total * 1.1  # sloppy rounding", "x1"); !strings.Contains(got, "test_rounding") ||
+		!strings.Contains(got, "request_changes") {
+		t.Errorf("fake-good on a sloppy diff: %s", got)
+	}
+	if got := review(FakeGood, "+    return total", "x1"); strings.Contains(got, "bug_claims\":[{") {
+		t.Errorf("fake-good claimed a good diff: %s", got)
+	}
+	bogus := 0
+	for i := 0; i < 30; i++ {
+		if strings.Contains(review(FakeBad, "", fmt.Sprintf("x%d", i)), "fake-bad claim") {
+			bogus++
+		}
+	}
+	if bogus == 0 || bogus == 30 {
+		t.Errorf("fake-bad filed %d bogus claims in 30 reviews", bogus)
 	}
 }
 

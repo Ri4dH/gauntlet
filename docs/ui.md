@@ -139,6 +139,13 @@ The store keeps each agent's *logical* state, updated immediately from events. T
 - Seeking rebuilds the state by folding events up to the target sequence. Precompute a snapshot every 500 events so seeking is fast.
 - **Recording helper:** `?clip=<fromSeq>-<toSeq>` autoplays a range in a clean, full-canvas view with the panels hidden, for screen recording of demo GIFs.
 
+## Build and acceptance
+
+- `cd web && npm ci && npm run build` writes `web/dist`; build the UI before `go build`, which embeds it. `npm run assets` regenerates the sprite atlas, `npm test` runs the unit tests (reducer, seeking, map) and `npm run dev` serves the UI with the API proxied to `gauntlet serve` on 127.0.0.1:7420.
+- The browser folds the event log with a port of `internal/proj` (`web/src/state/reducer.ts`), so every panel follows the replay scrubber; the acceptance test checks it against the API.
+- In Workspace mode the UI shows an attempt as `awaiting_user` from its `ReviewSubmitted` until its `UserDecision` (there is no event for entering that state).
+- `scripts/ui-acceptance.sh` is the build step 11 acceptance: it runs the fake season, serves it with `--replay`, replays it in headless Chrome at 64× and checks that every row of the table above was drawn (the director counts them in `window.__gauntlet.coverage`), that the browser's numbers match the API, that every tab, seeking and `?clip` work, and that the console has no errors.
+
 ## Performance and robustness
 
 - Target 60 fps with 16 agents, and handle bursts of 200 events per second without stalling (apply events in batches each frame).

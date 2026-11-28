@@ -86,7 +86,8 @@ type Options struct {
 	// Families maps models to families (for the UI's colors).
 	Families map[string]string
 	Colors   map[string]string
-	// Static serves the UI (may be nil until build step 11).
+	// Static serves the UI (web.Handler); nil serves no UI. Its files are
+	// served without the token; the host check still applies.
 	Static http.Handler
 }
 
@@ -173,12 +174,23 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "host not allowed")
 		return
 	}
-	if s.o.AuthToken != "" && !s.authorized(r) {
+	if s.o.AuthToken != "" && !s.public(r) && !s.authorized(r) {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="gauntlet"`)
 		writeError(w, http.StatusUnauthorized, "missing or invalid bearer token")
 		return
 	}
 	s.mux.ServeHTTP(w, r)
+}
+
+// public reports whether r is for the UI's static files, which carry no
+// data and must load before the UI can attach the token (a browser cannot
+// add a header to a page load). The API and the event stream are never public.
+func (s *Server) public(r *http.Request) bool {
+	if s.o.Static == nil {
+		return false
+	}
+	_, pattern := s.mux.Handler(r)
+	return pattern == "/"
 }
 
 func (s *Server) hostAllowed(host string) bool {

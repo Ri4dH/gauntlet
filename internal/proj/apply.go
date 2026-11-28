@@ -43,7 +43,11 @@ func (s *State) Apply(e events.Event) {
 			if a.Alive {
 				s.metrics(a.ID, v.Generation).GenerationsSurvived++
 			}
+			if a.State == AgentBidding { // bids of the last round that never reached an auction
+				a.State = AgentIdle
+			}
 		}
+		s.bidding = map[string]bool{}
 	case *events.RoundStarted:
 		s.season.Round = v.Round
 		if g := s.gen(e.Generation); g != nil {

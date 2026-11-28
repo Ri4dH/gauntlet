@@ -246,6 +246,25 @@ func TestAuthAndHostChecks(t *testing.T) {
 		t.Errorf("query token on REST: %d", code)
 	}
 
+	// The UI's static files load without the token (a page load cannot carry
+	// it); the API and the event stream still need it.
+	ui := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ui")) })
+	withUI, _, _ := newTestServer(t, Options{AuthToken: "s3cret-token", Static: ui})
+	for path, want := range map[string]int{"/": 200, "/assets/app.js": 200, "/api/state": 401, "/api/nope": 401, "/ws/events": 401,
+		"/api/../api/state": 401} {
+		if code, _ := call(t, withUI, "GET", path, ""); code != want {
+			t.Errorf("with a UI, GET %s: %d, want %d", path, code, want)
+		}
+	}
+	foreign := httptest.NewRequest("GET", "/", nil)
+	foreign.Host = "evil.example"
+	rr0 := httptest.NewRecorder()
+	uiOpen, _, _ := newTestServer(t, Options{Static: ui})
+	uiOpen.ServeHTTP(rr0, foreign)
+	if rr0.Code != 403 {
+		t.Errorf("the UI on a foreign Host without a token: %d", rr0.Code)
+	}
+
 	open, _, _ := newTestServer(t, Options{})
 	req := httptest.NewRequest("GET", "/api/state", nil)
 	req.Host = "evil.example:7420"

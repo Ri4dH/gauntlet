@@ -291,7 +291,8 @@ func (r *runner) buildAgents() error {
 	r.llm = r.o.LLM
 	if r.llm == nil {
 		refDir, _ := r.s.Path(r.s.ReferenceDir)
-		router, err := llm.NewRouter(r.o.Global, llm.NewFake(r.seed, NewFixture(refDir).WithRepo(r.repo)), nil)
+		fixture := NewFixture(refDir).WithRepo(r.repo).WithClaims(r.hiddenSrc)
+		router, err := llm.NewRouter(r.o.Global, llm.NewFake(r.seed, fixture), nil)
 		if err != nil {
 			return err
 		}

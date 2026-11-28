@@ -39,6 +39,25 @@ func TestFixtureServesPatchesSafely(t *testing.T) {
 	}
 }
 
+func TestFixtureServesClaimTests(t *testing.T) {
+	dir := season0(t)
+	f := NewFixture(filepath.Join(dir, "reference")).WithClaims(filepath.Join(dir, "hidden"))
+	if test, ok := f.ClaimTest("T01"); !ok || !strings.Contains(test, "def test_") {
+		t.Fatalf("T01 claim test missing: %v", ok)
+	}
+	if _, ok := f.ClaimTest("T02"); ok {
+		t.Error("T02 has no sloppy patch, so no claim test")
+	}
+	for _, bad := range []string{"../T01", "T01/../../x", ""} {
+		if _, ok := f.ClaimTest(bad); ok {
+			t.Errorf("ClaimTest(%q) served something", bad)
+		}
+	}
+	if _, ok := NewFixture(filepath.Join(dir, "reference")).ClaimTest("T01"); ok {
+		t.Error("a fixture without a hidden dir served a claim test")
+	}
+}
+
 func TestSchemaFailureStopsEarly(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "season.yaml"), []byte("name: x\nbogus: 1\n"), 0o644)

@@ -26,6 +26,8 @@ tally.json
 
 # UI
 web/node_modules/
+web/dist/*
+!web/dist/.keep
 
 # Python caches
 __pycache__/
