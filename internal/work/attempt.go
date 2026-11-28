@@ -10,6 +10,7 @@ import (
 	"gauntlet/internal/evolution"
 	"gauntlet/internal/gitx"
 	"gauntlet/internal/judge"
+	"gauntlet/internal/review"
 	"gauntlet/internal/runtime"
 	"gauntlet/internal/sandbox"
 	"gauntlet/internal/subcontract"
@@ -37,7 +38,8 @@ type attempt struct {
 	gate          judge.GateResult
 	fail          string // AttemptFailed reason once decided ("" while alive)
 	note          evolution.Failure
-	merged        string // merge commit
+	merged        string            // merge commit
+	disputed      []review.Disputed // Workspace: claims the author disputed
 }
 
 func (a *attempt) judgeAttempt() judge.Attempt {
@@ -74,7 +76,7 @@ func (h turnHost) Subcontract(ctx context.Context, req runtime.SubcontractReques
 // prepare creates the attempt's worktree from main and its tool host. It
 // runs sequentially, before the parallel phase.
 func (g *Generation) prepare(ctx context.Context, a *attempt) error {
-	wt, err := g.env.Repo.CreateWorktree(ctx, filepath.Join(g.env.Cfg.WorktreeDir, a.id), "attempt/"+a.id, "main")
+	wt, err := g.env.Repo.CreateWorktree(ctx, filepath.Join(g.env.Cfg.WorktreeDir, a.id), "attempt/"+a.id, g.env.Cfg.Branch)
 	if err != nil {
 		return fmt.Errorf("work: worktree for %s: %w", a.id, err)
 	}
@@ -231,6 +233,7 @@ func (g *Generation) cleanup(ctx context.Context, a *attempt) {
 	if a.wt != nil {
 		a.wt.Remove(ctx) //nolint:errcheck // best effort; the branch keeps the commits
 	}
+	g.ticketSpent[a.ticketID] += g.env.Meter.BudgetSpent(a.id)
 	g.env.Meter.ClearBudget(a.id)
 }
 

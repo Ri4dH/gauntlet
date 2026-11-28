@@ -54,6 +54,13 @@ type Options struct {
 	// Reference resolves the reference implementation used to verify bug
 	// claims (Arena). Nil disables claim verification.
 	Reference ReferenceSource
+	// Suite is Workspace mode: there are no hidden tests. The gate runs
+	// VisibleCommand only, and regression, flake reruns and bisect run the
+	// whole suite (VisibleCommand) and read the tests they need from it.
+	Suite bool
+	// VisibleReport is the report file VisibleCommand writes in /out
+	// (default visible.xml; Workspace: report.xml).
+	VisibleReport string
 }
 
 // Attempt is the judge's view of a submitted attempt.
@@ -90,10 +97,13 @@ func New(o Options) (*Judge, error) {
 	if o.Repo == nil || o.Runner == nil || o.Recorder == nil {
 		return nil, errors.New("judge: repo, runner and recorder are required")
 	}
-	if !strings.Contains(o.VisibleCommand, "/out/visible.xml") {
-		return nil, errors.New("judge: the visible test command must write /out/visible.xml")
+	if o.VisibleReport == "" {
+		o.VisibleReport = "visible.xml"
 	}
-	if !strings.Contains(o.HiddenCommand, "{report}") || !strings.Contains(o.HiddenCommand, "{paths}") {
+	if !strings.Contains(o.VisibleCommand, "/out/"+o.VisibleReport) {
+		return nil, fmt.Errorf("judge: the visible test command must write /out/%s", o.VisibleReport)
+	}
+	if !o.Suite && (!strings.Contains(o.HiddenCommand, "{report}") || !strings.Contains(o.HiddenCommand, "{paths}")) {
 		return nil, errors.New("judge: the hidden test command needs {report} and {paths}")
 	}
 	if o.Branch == "" {

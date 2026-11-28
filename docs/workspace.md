@@ -61,6 +61,18 @@ There is no reference implementation, so verification is:
    - **Dispute:** the claim goes to the user as a card in the ticket detail ("Reviewer says X, author says Y, with the repro test"), with **Valid bug** and **Not a bug** buttons. Until the user decides, the attempt stays in `awaiting_user`.
 3. If the claim is verified, settle as in `economy.md`. The repro test is shown to the user, with a button to add it to the repo as part of the accepted branch.
 
+   - The user decides a disputed claim with `POST /api/claims/{id}/decision {"decision": "valid" | "invalid"}`. **Valid** verifies it (the attempt fails with `bug_claim` and the ticket reopens). **Invalid** rejects it and charges the reviewer the claim fee. Accepting an attempt whose claims are still undecided rejects them as not bugs.
+
+## Implementation notes
+
+- Requests are `R1`, `R2`, …; confirmed tickets are `W1`, `W2`, …. The `client` is minted each ticket's bounty when it is created.
+- The gate runs `install_command` and `test_command` on a writable copy of the attempt's tree (`/tmp/ws` inside the judge container), because installs and test runners write files. Agents are told to run `test_command` with `/out/` replaced by `/tmp/`.
+- Before the first round, the judge runs the suite on the integration branch as a **baseline**, and again after each rebase onto a new base, so tests that already fail in the user's code are never attributed to an agent.
+- An attempt that waits for the user is parked across rounds: its worktree and container are released, its commits and deposit are kept. When the user accepts it, it goes through the merge queue against the current integration branch; if it no longer merges cleanly or no longer passes the gate, it fails (`merge_conflict` or `gate`) and the ticket reopens. There is no conflict-resolution turn, because the worktree is gone.
+- The pushed branch `gauntlet/<ticket_id>` is the integration branch at that ticket's merge commit. A failed push (for example the branch exists) is logged and does not stop the workspace.
+- Rolling generations end only when no attempt is waiting for the user; unmerged tickets carry into the next generation.
+- A rebase conflict pauses the rounds and sets a banner (`GET /api/state → banner`), until `base_branch` changes again. User decisions are still accepted while paused.
+
 ## User bug reports
 
 `POST /api/tickets/{id}/bug {text}` on a merged ticket → `UserBugReport` → `BugAttributed{method: user_report}` to the attempt that merged that ticket. The clawback works as usual, and a fix ticket is created with the user's text as its description.

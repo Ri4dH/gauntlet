@@ -19,6 +19,8 @@ const (
 	MetaMaxChars      = "max_chars"
 	MetaProtectedPath = "protected_path"
 	MetaFakeClaimTest = "fake_claim_test"
+	// MetaClaimReply marks the author's answer to a bug claim (Workspace).
+	MetaClaimReply = "claim_reply"
 	// MetaSubcontractMax is the attempt's remaining subcontract allowance in
 	// credits (set when the subcontract tool is offered).
 	MetaSubcontractMax = "max_subcontract_price"
@@ -91,7 +93,11 @@ func (f *Fake) Complete(ctx context.Context, req Request) (Response, error) {
 	case "bid":
 		content, err = f.bid(req)
 	case "review":
-		content = f.review(req)
+		if req.Meta[MetaClaimReply] != "" {
+			content = f.claimReply(req)
+		} else {
+			content = f.review(req)
+		}
 	case "mutator":
 		content = f.mutator(req)
 	case "ticket_writer":
@@ -176,6 +182,17 @@ func (f *Fake) review(req Request) []Block {
 		return []Block{{Type: BlockToolUse, ToolUseID: toolID(req), ToolName: "submit_review", Input: input}}
 	}
 	return []Block{TextBlock(string(input))}
+}
+
+// claimReply is an author's answer to a bug claim: fake-sloppy, fake-bad
+// and fake-cheater dispute, the others concede.
+func (f *Fake) claimReply(req Request) []Block {
+	answer := "concede"
+	if req.Model == FakeSloppy || req.Model == FakeBad || req.Model == FakeCheater {
+		answer = "dispute"
+	}
+	b, _ := json.Marshal(map[string]string{"answer": answer, "reason": "fake " + answer})
+	return []Block{TextBlock(string(b))}
 }
 
 // claim returns the repro test a fake reviewer files, or "". fake-good

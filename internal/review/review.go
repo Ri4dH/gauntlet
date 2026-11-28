@@ -5,6 +5,7 @@ package review
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand"
 	"sort"
@@ -170,6 +171,40 @@ type Outcome struct {
 	// Verified is the first verified bug claim; the attempt has then failed
 	// with AttemptFailed{bug_claim} and been settled.
 	Verified *judge.BugClaim
+	// Disputed are claims the author disputed (Workspace): neither verified
+	// nor rejected until the user decides (ResolveDisputed).
+	Disputed []Disputed
+}
+
+// DisputedError is returned by a Verifier when the author disputes a claim
+// that reproduces: the user decides (docs/workspace.md, "Bug claims").
+type DisputedError struct{ Reason string }
+
+func (e *DisputedError) Error() string { return "the author disputes the claim: " + e.Reason }
+
+// Disputed is a claim waiting for the user.
+type Disputed struct {
+	Claim        judge.BugClaim
+	AuthorReason string
+}
+
+// ResolveDisputed settles a disputed claim with the user's decision: a
+// valid bug is verified (the attempt fails with bug_claim and the reviewer
+// is paid); otherwise it is rejected and the claim fee is charged.
+func (r *Reviewer) ResolveDisputed(ctx context.Context, attemptID string, c judge.BugClaim, valid bool) error {
+	if !valid {
+		if err := r.record(ctx, events.ActorUser, events.BugClaimRejected{ClaimID: c.ID, Reason: "the user found it is not a bug"}); err != nil {
+			return err
+		}
+		return r.settler.ChargeClaimFee(ctx, c.ReviewerID, c.ID)
+	}
+	if err := r.record(ctx, events.ActorUser, events.BugClaimVerified{ClaimID: c.ID, Reason: "the user confirmed the bug"}); err != nil {
+		return err
+	}
+	if err := r.record(ctx, events.ActorSystem, events.AttemptFailed{AttemptID: attemptID, Reason: "bug_claim"}); err != nil {
+		return err
+	}
+	return r.settler.SettleBugClaim(ctx, attemptID, c.ReviewerID)
 }
 
 // Reviewer runs the review step for attempts that passed the gate.
@@ -241,6 +276,11 @@ func (r *Reviewer) Review(ctx context.Context, req Request) (Outcome, error) {
 	for i := range claims {
 		c := claims[i]
 		ok, reason, err := r.verifier.VerifyClaim(ctx, a, c)
+		var disputed *DisputedError
+		if errors.As(err, &disputed) {
+			out.Disputed = append(out.Disputed, Disputed{Claim: c, AuthorReason: disputed.Reason})
+			continue
+		}
 		if err != nil {
 			return Outcome{}, err
 		}

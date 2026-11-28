@@ -37,7 +37,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return seasonCmd(args[1:], stdout, stderr)
 	case "serve":
 		return serveCmd(args[1:], stdout, stderr)
-	case "report", "export", "workspace":
+	case "workspace":
+		return workspaceCmd(args[1:], stdout, stderr)
+	case "report", "export":
 		fmt.Fprintf(stderr, "gauntlet %s: not implemented yet\n", args[0])
 		return 1
 	default:
@@ -59,9 +61,11 @@ commands:
   season run <dir>               run an Arena season (needs Docker); prints the run ID
          [--config season.yaml] [--global gauntlet.yaml] [--seed N | --seeds 1,2,3]
          [--control respawn|static] [--data-dir DIR]
-  serve --replay <run_id>        serve the API (and later the UI) for a finished run
+  serve --replay <run_id>        serve the UI and API for a finished run
   serve --season <dir>           serve the API with Arena controls (needs Docker)
          [--config season.yaml] [--listen ADDR] [--auth-token TOKEN] [--start]
+  workspace serve                run Workspace mode on your repository, with the UI (needs Docker)
+         --config workspace.yaml [--global gauntlet.yaml] [--data-dir DIR] [--listen ADDR]
 `)
 }
 

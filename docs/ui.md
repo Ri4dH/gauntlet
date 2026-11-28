@@ -131,6 +131,7 @@ The store keeps each agent's *logical* state, updated immediately from events. T
    - a notification badge appears on the Tickets tab, and a "!" bubble over the agent
    - the ticket detail shows the diff, the test command output, and **Accept** and **Reject (reason required)** buttons
 4. On a merged ticket, a **Report bug** button opens a text box, which sends `POST /api/tickets/{id}/bug`.
+5. A claim the author disputed shows **Valid bug** and **Not a bug** buttons in the ticket detail (`POST /api/claims/{id}/decision`). The top bar shows the workspace's banner (a rebase conflict, the spent budget).
 
 ## Replay mode
 

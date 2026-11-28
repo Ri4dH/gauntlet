@@ -138,3 +138,70 @@ func (j *Judge) addToAcceptance(ticketID string, c BugClaim) error {
 	name := "test_claim_" + strings.NewReplacer(".", "_", "-", "_").Replace(c.ID) + ".py"
 	return os.WriteFile(filepath.Join(dir, name), []byte(c.ReproTest), 0o644)
 }
+
+var outReportRe = regexp.MustCompile(`/out/([A-Za-z0-9_.-]+\.xml)`)
+
+// ReproducesInSuite is the test step of a Workspace claim (docs/workspace.md,
+// "Bug claims in Workspace mode"): the repro test is copied into a writable
+// copy of the attempt's rebased tree as test_gauntlet_claim.py and run with
+// the project's runner (cmdTemplate with {file}, writing a JUnit report to
+// /out/<name>.xml), after install when set. It reproduces if it collects at
+// least one test and one fails.
+func (j *Judge) ReproducesInSuite(ctx context.Context, a Attempt, c BugClaim, install, cmdTemplate string) (bool, string, error) {
+	if !claimIDRe.MatchString(c.ID) {
+		return false, "", fmt.Errorf("judge: invalid claim id %q", c.ID)
+	}
+	if strings.TrimSpace(c.ReproTest) == "" || len(c.ReproTest) > MaxReproBytes {
+		return false, "the repro test is empty or too long", nil
+	}
+	for _, re := range forbiddenInRepro {
+		if re.MatchString(c.ReproTest) {
+			return false, fmt.Sprintf("the repro test may not use %q", re.FindString(c.ReproTest)), nil
+		}
+	}
+	m := outReportRe.FindStringSubmatch(cmdTemplate)
+	if m == nil {
+		return false, "", fmt.Errorf("judge: the claim command must write a report to /out/<name>.xml")
+	}
+	tree, conflicts, err := j.RebasedTree(ctx, a)
+	if err != nil {
+		return false, "", err
+	}
+	if len(conflicts) > 0 {
+		return false, "the attempt no longer applies to the integration branch", nil
+	}
+	claimDir := filepath.Join(j.o.ScratchDir, "claims", c.ID)
+	if err := os.MkdirAll(claimDir, 0o755); err != nil {
+		return false, "", err
+	}
+	defer os.RemoveAll(claimDir)
+	if err := os.WriteFile(filepath.Join(claimDir, "test_claim.py"), []byte(c.ReproTest), 0o644); err != nil {
+		return false, "", err
+	}
+	dir, err := j.exportTree(ctx, tree)
+	if err != nil {
+		return false, "", err
+	}
+	defer os.RemoveAll(dir)
+	script := "rm -rf /tmp/ws && mkdir -p /tmp/ws && cp -R /work/. /tmp/ws && cp /judge/claims/" + c.ID + "/test_claim.py /tmp/ws/test_gauntlet_claim.py && cd /tmp/ws && "
+	if install != "" {
+		script += "(" + install + ") && "
+	}
+	script += strings.ReplaceAll(cmdTemplate, "{file}", "test_gauntlet_claim.py")
+	outs, err := j.o.Runner.Run(ctx, RunSpec{Tree: dir, NoHidden: true, ClaimDir: claimDir, ClaimID: c.ID,
+		Execs: []Exec{{Cmd: script, Report: m[1]}}})
+	if err != nil {
+		return false, "", err
+	}
+	if len(outs) != 1 {
+		return false, "", fmt.Errorf("judge: runner returned %d results for 1 command", len(outs))
+	}
+	rep, err := ParseJUnit(outs[0].Report)
+	if err != nil || len(rep.Cases) == 0 {
+		return false, "the repro test collected no tests", nil
+	}
+	if _, failed := rep.Counts(false); failed == 0 {
+		return false, "the repro test passes on the attempt", nil
+	}
+	return true, "fails on the attempt", nil
+}

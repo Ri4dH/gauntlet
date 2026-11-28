@@ -103,6 +103,10 @@ func (g *Generation) finishGroup(ctx context.Context, group []*attempt) error {
 		}
 	}
 	merged := false
+	if len(passing) > 0 && g.mustPark(passing[0]) {
+		g.park(passing[0]) // Workspace: the user decides (Decide)
+		return nil
+	}
 	if len(passing) > 0 {
 		a := passing[0]
 		ok, err := g.merge(ctx, a)
@@ -173,6 +177,7 @@ func (g *Generation) review(ctx context.Context, a *attempt, group []*attempt) (
 	if err != nil {
 		return false, err
 	}
+	a.disputed = out.Disputed
 	if out.Verified != nil {
 		a.fail = "bug_claim"
 		g.addFailure(a.agentID, evolution.Failure{Kind: "bug_claim", Summary: out.Verified.Title})
@@ -250,7 +255,7 @@ func (g *Generation) merge(ctx context.Context, a *attempt) (bool, error) {
 // and gives the author one turn to resolve them, then re-runs static checks
 // and the gate. Any failure after a conflict counts as merge_conflict.
 func (g *Generation) resolveConflict(ctx context.Context, a *attempt, files []string) error {
-	marked, err := a.wt.Rebase(ctx, "main")
+	marked, err := a.wt.Rebase(ctx, g.env.Cfg.Branch)
 	if err != nil {
 		return err
 	}
@@ -278,6 +283,11 @@ func (g *Generation) settleMerge(ctx context.Context, a *attempt) error {
 		return err
 	}
 	g.board.Merge(a.ticketID)
+	if g.env.OnMerged != nil {
+		if err := g.env.OnMerged(ctx, a.ticketID, a.id, a.merged); err != nil {
+			return err
+		}
+	}
 	reg, err := g.env.Judge.Regression(ctx, a.merged)
 	if err != nil {
 		return err

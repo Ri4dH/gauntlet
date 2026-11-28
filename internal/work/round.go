@@ -28,8 +28,12 @@ type Config struct {
 	MaxRounds      int           // evolution.max_rounds_per_generation
 	GateRetries    int           // economy.gate_retries
 	SeasonCap      int64         // budget.max_usd in credits (0 = none)
-	WorktreeDir    string        // where this generation's worktrees live
-	Scratch        string        // scratch space (git placeholder)
+	// Workspace mode.
+	Branch       string // the integration branch in the judge repo (default main)
+	UserApproval bool   // require_user_approval: passing attempts wait for the user
+	TicketCap    int64  // per_request_max_usd in credits: total attempt budgets per ticket (0 = none)
+	WorktreeDir  string // where this generation's worktrees live
+	Scratch      string // scratch space (git placeholder)
 }
 
 // Env is everything the round loop works with; the season runner builds it.
@@ -56,7 +60,10 @@ type Env struct {
 	Fitness func(agentID string) int64
 	// Pause, if set, is waited on before every round.
 	Pause *Pause
-	Cfg   Config
+	// OnMerged, if set, runs after an attempt merged and was paid
+	// (Workspace: push the ticket's branch to the user's repo).
+	OnMerged func(ctx context.Context, ticketID, attemptID, commit string) error
+	Cfg      Config
 }
 
 // End reasons of a generation's round loop.
@@ -74,6 +81,8 @@ type Generation struct {
 	board       *Board
 	placeholder string
 	failures    map[string][]evolution.Failure // agent -> failures, oldest first
+	parked      map[string]*parked             // Workspace: attempts awaiting the user
+	ticketSpent map[string]int64               // Workspace: attempt spend per ticket
 }
 
 // NewGeneration returns the round loop for generation gen over the
@@ -83,8 +92,11 @@ func NewGeneration(env *Env, gen int, tickets []Ticket) (*Generation, error) {
 	if err != nil {
 		return nil, err
 	}
+	if env.Cfg.Branch == "" {
+		env.Cfg.Branch = "main"
+	}
 	return &Generation{env: env, gen: gen, board: NewBoard(tickets), placeholder: ph,
-		failures: map[string][]evolution.Failure{}}, nil
+		failures: map[string][]evolution.Failure{}, parked: map[string]*parked{}, ticketSpent: map[string]int64{}}, nil
 }
 
 // Board returns the ticket board.
@@ -153,7 +165,10 @@ func (g *Generation) round(ctx context.Context, round int) error {
 			return err
 		}
 	}
-	open := g.board.Open()
+	open, err := g.capTickets(ctx, g.board.Open())
+	if err != nil {
+		return err
+	}
 	atts, err := g.auction(ctx, open, round)
 	if err != nil {
 		return err
@@ -249,7 +264,7 @@ func (g *Generation) start(ctx context.Context, round, order int, aw market.Awar
 		return nil, err
 	}
 	balance := g.env.Ledger.Balance(ledger.AgentAccount(ag.ID))
-	budget := g.env.Market.AttemptBudget(balance, w.Price, g.env.Cfg.AttemptCeiling)
+	budget := g.ticketBudget(aw.Ticket.ID, g.env.Market.AttemptBudget(balance, w.Price, g.env.Cfg.AttemptCeiling))
 	g.env.Meter.SetBudget(id, budget)
 	a := &attempt{id: id, agentID: ag.ID, ticketID: aw.Ticket.ID, raceGroup: aw.RaceGroup, order: order,
 		price: w.Price, budget: budget, genome: ag.Genome, buf: events.NewBuffer(g.env.Writer.Meta()),

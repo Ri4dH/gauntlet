@@ -341,6 +341,7 @@ func (f *fakeWorkspace) Decide(_ context.Context, id, decision, reason string) e
 	return nil
 }
 func (f *fakeWorkspace) ReportBug(context.Context, string, string) error { return nil }
+func (f *fakeWorkspace) DecideClaim(context.Context, string, bool) error { return nil }
 
 func TestWorkspaceEndpoints(t *testing.T) {
 	ws := &fakeWorkspace{}

@@ -65,6 +65,8 @@ type Workspace interface {
 	Confirm(ctx context.Context, requestID string, d Draft) (string, error)
 	Decide(ctx context.Context, attemptID, decision, reason string) error
 	ReportBug(ctx context.Context, ticketID, text string) error
+	// DecideClaim settles a bug claim the author disputed: valid or not.
+	DecideClaim(ctx context.Context, claimID string, valid bool) error
 }
 
 // Exporter renders genome exports (build step 14).
@@ -86,6 +88,9 @@ type Options struct {
 	// Families maps models to families (for the UI's colors).
 	Families map[string]string
 	Colors   map[string]string
+	// Banner, if set, is a problem the user should see (Workspace: a
+	// rebase conflict or the spent budget); shown by GET /api/state.
+	Banner func() string
 	// Static serves the UI (web.Handler); nil serves no UI. Its files are
 	// served without the token; the host check still applies.
 	Static http.Handler
@@ -136,6 +141,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/requests/{id}/confirm", s.postConfirm)
 	m.HandleFunc("POST /api/attempts/{id}/decision", s.postDecision)
 	m.HandleFunc("POST /api/tickets/{id}/bug", s.postBug)
+	m.HandleFunc("POST /api/claims/{id}/decision", s.postClaimDecision)
 	m.HandleFunc("GET /api/genomes/{id}/export", s.getExport)
 	m.HandleFunc("GET /ws/events", s.wsEvents)
 	m.HandleFunc("/api/", s.notFound)

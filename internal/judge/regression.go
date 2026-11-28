@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"sort"
+	"strings"
 
 	"gauntlet/internal/events"
 )
@@ -33,6 +34,9 @@ func (j *Judge) Regression(ctx context.Context, commit string) (RegressionResult
 		paths = append(paths, j.ticketDirs(m.TicketID, "acceptance", "edge")...)
 	}
 	j.mu.Unlock()
+	if j.o.Suite {
+		paths = []string{suiteAll}
+	}
 	if len(paths) == 0 {
 		return res, j.record(ctx, events.RegressionRun{Commit: commit, NewlyFailing: []string{}})
 	}
@@ -127,6 +131,9 @@ func (j *Judge) filterFlakes(ctx context.Context, res *RegressionResult) error {
 // of paths in a single fresh container. A nil report means it was missing
 // or unparseable.
 func (j *Judge) runTests(ctx context.Context, commit string, groups [][]string) ([]*Report, error) {
+	if j.o.Suite {
+		return j.runSuite(ctx, commit, groups)
+	}
 	dir, err := j.exportTree(ctx, commit)
 	if err != nil {
 		return nil, err
@@ -165,4 +172,95 @@ func (j *Judge) failsAt(ctx context.Context, commit, testID string) (fails, ok b
 		return false, false, nil
 	}
 	return !r.Cases[0].ok(true), true, nil
+}
+
+// suiteAll as a group entry means every test of the suite.
+const suiteAll = "*"
+
+// runSuite is runTests in Workspace mode: the whole suite runs, and each
+// group gets the cases it names (nodePath IDs, or suiteAll). A test named
+// in several groups (flake reruns) gets a separate suite run for each
+// occurrence, so reruns are independent.
+func (j *Judge) runSuite(ctx context.Context, commit string, groups [][]string) ([]*Report, error) {
+	runs, seen := 1, map[string]int{}
+	for _, g := range groups {
+		for _, p := range g {
+			seen[p]++
+			runs = max(runs, seen[p])
+		}
+	}
+	dir, err := j.exportTree(ctx, commit)
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	execs := make([]Exec, runs)
+	for i := range execs {
+		execs[i] = Exec{Cmd: j.o.VisibleCommand, Report: j.o.VisibleReport}
+	}
+	full := make([]*Report, runs)
+	for i := range execs { // the report file is reused, so one exec per run
+		outs, err := j.o.Runner.Run(ctx, RunSpec{Tree: dir, Execs: execs[i : i+1]})
+		if err != nil {
+			return nil, err
+		}
+		if len(outs) == 1 {
+			if r, err := ParseJUnit(outs[0].Report); err == nil {
+				full[i] = &r
+			}
+		}
+	}
+	used := map[string]int{}
+	reports := make([]*Report, len(groups))
+	for gi, g := range groups {
+		want := map[string]bool{}
+		run := 0
+		for _, p := range g {
+			want[strings.TrimPrefix(p, "/judge/")] = true
+			run = max(run, used[p])
+			used[p]++
+		}
+		src := full[run]
+		if src == nil {
+			continue
+		}
+		r := &Report{}
+		for _, c := range src.Cases {
+			if want[suiteAll] || want[c.ID] {
+				r.Cases = append(r.Cases, c)
+			}
+		}
+		reports[gi] = r
+	}
+	return reports, nil
+}
+
+// Baseline runs the suite on commit and takes its failures as the
+// reference for the next regression run, without attributing anything:
+// Workspace mode calls it on the user's code (at start and after rebasing
+// onto a new base), so tests that already fail are never blamed on agents.
+func (j *Judge) Baseline(ctx context.Context, commit string) error {
+	reports, err := j.runTests(ctx, commit, [][]string{{suiteAll}})
+	if err != nil {
+		return err
+	}
+	rep := reports[0]
+	if rep == nil {
+		return fmt.Errorf("judge: baseline run on %s produced no report", commit)
+	}
+	failing := map[string]bool{}
+	var res RegressionResult
+	j.mu.Lock()
+	for _, c := range rep.Cases {
+		if c.ok(true) {
+			res.Passed++
+			j.lastPass[c.ID] = commit
+		} else {
+			res.Failed++
+			failing[c.ID] = true
+		}
+	}
+	j.prevFailing = failing
+	j.mu.Unlock()
+	return j.record(ctx, events.RegressionRun{Commit: commit, Passed: res.Passed, Failed: res.Failed, NewlyFailing: []string{}})
 }

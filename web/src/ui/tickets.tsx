@@ -130,7 +130,12 @@ function AttemptCard({ a, t }: { a: Attempt; t: Ticket }) {
         <div class="review">
           review by {a.review.reviewerId ? <AgentLink id={a.review.reviewerId} /> : 'nobody (skipped)'}: <strong>{a.review.verdict || 'pending'}</strong>,
           {' '}{a.review.commentsCount} comments, {a.review.claimsCount} claims
-          {a.review.claims.map((c) => <div key={c.id} class={`claim ${c.status}`}>claim {c.id}: {c.status}{c.reason ? ` — ${c.reason}` : ''}</div>)}
+          {a.review.claims.map((c) => (
+            <div key={c.id} class={`claim ${c.status}`}>
+              claim {c.id}: {c.status}{c.reason ? ` — ${c.reason}` : ''}
+              {c.status === 'submitted' && a.state === 'awaiting_user' && <ClaimButtons claimId={c.id} />}
+            </div>
+          ))}
         </div>
       )}
       {subs.map((sub) => (
@@ -168,5 +173,26 @@ function ReportBug({ ticketId }: { ticketId: string }) {
       )}
       {msg && <p class="small">{msg}</p>}
     </div>
+  );
+}
+
+/** ClaimButtons decide a claim the author disputed (Workspace). */
+function ClaimButtons({ claimId }: { claimId: string }) {
+  const [msg, setMsg] = useState('');
+  const decide = async (decision: 'valid' | 'invalid') => {
+    try {
+      await postJSON(`/api/claims/${encodeURIComponent(claimId)}/decision`, { decision });
+      setMsg(decision === 'valid' ? 'Marked as a bug.' : 'Marked as not a bug.');
+    } catch (e) {
+      setMsg(e instanceof ApiError ? e.message : String(e));
+    }
+  };
+  return (
+    <span class="claim-actions">
+      {' '}the author disputes this claim:{' '}
+      <button onClick={() => void decide('valid')}>Valid bug</button>{' '}
+      <button onClick={() => void decide('invalid')}>Not a bug</button>
+      {msg && <span class="small"> {msg}</span>}
+    </span>
   );
 }

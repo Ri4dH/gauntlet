@@ -175,3 +175,29 @@ func (s *Server) postBug(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusCreated, map[string]string{"ticket_id": id})
 }
+
+func (s *Server) postClaimDecision(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, "id")
+	if !ok {
+		return
+	}
+	var b struct {
+		Decision string `json:"decision"`
+	}
+	if !decodeBody(w, r, &b) {
+		return
+	}
+	if b.Decision != "valid" && b.Decision != "invalid" {
+		writeError(w, http.StatusBadRequest, "decision must be valid or invalid")
+		return
+	}
+	ws, ok := s.workspace(w)
+	if !ok {
+		return
+	}
+	if err := ws.DecideClaim(r.Context(), id, b.Decision == "valid"); err != nil {
+		actionError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"claim_id": id, "decision": b.Decision})
+}

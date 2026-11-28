@@ -282,6 +282,7 @@ The API binds to `127.0.0.1:7420` by default. `--listen` and `--auth-token` enab
 | `POST /api/requests/{id}/confirm` {draft} | Workspace: open ticket from (edited) draft |
 | `POST /api/attempts/{id}/decision` {decision, reason} | Workspace: accept/reject |
 | `POST /api/tickets/{id}/bug` {text} | Workspace: report a bug on a merged ticket |
+| `POST /api/claims/{id}/decision` {decision: valid\|invalid} | Workspace: decide a bug claim the author disputed |
 | `GET /api/genomes/{id}/export?format=yaml\|claude-md\|agents-md\|skill` | Export |
 | `WS /ws/events?from=<seq>` | Backlog from `seq`, then live events, one JSON event per message |
 
@@ -290,6 +291,7 @@ API rules (`internal/api`; the read models are folded by `internal/proj`):
 - POST bodies must be `application/json` (which also forces a CORS preflight the server never grants), are decoded strictly (unknown fields are an error) and validated with the limits in `workspace.md`.
 - Without a token the server answers only requests whose `Host` is a localhost name (DNS-rebinding protection), and the WebSocket accepts only same-origin connections. Binding to a non-loopback address requires a token. Browsers cannot set headers on a WebSocket, so `/ws/events` also accepts the token as `?access_token=`; no other endpoint does.
 - `?from=0` and a missing `from` mean "from the start".
+- In Workspace mode, `GET /api/state` also carries `banner` (a rebase conflict or the spent budget), and the user actions are queued and applied by the workspace between rounds: a `200`/`201` means accepted, not yet applied.
 - The UI (`web/`, built into `web/dist` and embedded with `go:embed`) is served at every path that is not `/api/…` or `/ws/…`. Its files hold no data, so they are served without the token (a page load cannot carry one); the `Host` check still applies, and the response carries a strict CSP (same-origin scripts and connections only). With a token, open the UI as `http://host:port/#token=<token>`: the fragment never reaches the server; the UI keeps it in `sessionStorage`, removes it from the address bar and sends it as the bearer header (and `?access_token=` on the WebSocket). A binary built without `npm run build` answers the UI paths with 503 and how to build it.
 - `GET /api/attempts/{id}/diff` returns `{attempt_id, base_commit, head_commit, live, diff}`: the uncommitted worktree (staged into a temporary index, so the attempt's own index is untouched) while the attempt runs, otherwise its last submission.
 - `gauntlet serve --replay <run_id>` serves a finished run read-only; `gauntlet serve --season <dir> [--start]` enables the Arena controls. Pause takes effect at the next round boundary; stop ends the season with `SeasonEnded{stopped}`.

@@ -56,6 +56,7 @@ export interface ServerState {
   cap_usd: number;
   model_families: Record<string, string>;
   family_colors: Record<string, string>;
+  banner?: string;
 }
 
 export interface DiffResponse { attempt_id: string; base_commit?: string; head_commit?: string; live: boolean; diff: string }

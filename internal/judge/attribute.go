@@ -11,8 +11,9 @@ import (
 
 // Attribution methods.
 const (
-	MethodDirect = "direct"
-	MethodBisect = "bisect"
+	MethodDirect     = "direct"
+	MethodBisect     = "bisect"
+	MethodUserReport = "user_report"
 )
 
 // FixTicket is the ticket created for an escaped bug.
@@ -209,6 +210,10 @@ func (j *Judge) fixTicket(b EscapedBug) FixTicket {
 	}
 	desc := fmt.Sprintf("An escaped bug was found after %s was merged. These hidden tests now fail on main and must pass again:\n- %s\n",
 		b.TicketID, strings.Join(names, "\n- "))
+	if j.o.Suite { // Workspace: the tests are the user's own, visible to agents
+		desc = fmt.Sprintf("An escaped bug was found after %s was merged. These tests now fail on the integration branch and must pass again:\n- %s\n",
+			b.TicketID, strings.Join(b.Tests, "\n- "))
+	}
 	return FixTicket{ID: "FIX-" + strings.TrimPrefix(b.ID, "BUG-"), Title: title, Description: desc,
 		Difficulty: difficulty, Deps: deps, Bounty: int64(difficulty) * j.o.BaseRate}
 }
@@ -218,4 +223,51 @@ func (j *Judge) lookup(id string) (TicketInfo, bool) {
 		return TicketInfo{}, false
 	}
 	return j.o.Tickets.Ticket(id)
+}
+
+// UserBug records a bug the user reported on a merged ticket (Workspace):
+// BugAttributed{user_report} to the attempt whose merge commit is commit,
+// and a fix ticket whose description is the user's report.
+func (j *Judge) UserBug(ctx context.Context, commit, text string) (EscapedBug, error) {
+	trailers, err := j.o.Repo.Trailers(ctx, commit)
+	if err != nil {
+		return EscapedBug{}, err
+	}
+	parent, err := j.o.Repo.RevParse(ctx, commit+"^")
+	if err != nil {
+		return EscapedBug{}, err
+	}
+	bug := EscapedBug{Tests: []string{}, Good: parent, Bad: commit, Method: MethodUserReport,
+		AttemptID: trailers["Gauntlet-Attempt"], AgentID: trailers["Gauntlet-Agent"], TicketID: trailers["Gauntlet-Ticket"]}
+	if bug.AttemptID == "" {
+		return EscapedBug{}, fmt.Errorf("judge: commit %s has no Gauntlet-Attempt trailer", commit)
+	}
+	j.mu.Lock()
+	j.bugSeq++
+	bug.ID = fmt.Sprintf("BUG-%03d", j.bugSeq)
+	j.mu.Unlock()
+	difficulty, deps := 1, []string{}
+	title := "Fix reported bug in " + bug.TicketID
+	if t, ok := j.lookup(bug.TicketID); ok {
+		difficulty = max(1, t.Difficulty-1)
+		deps = append(deps, t.Deps...)
+		title = "Fix reported bug: " + t.Title
+	}
+	if r := []rune(title); len(r) > 80 {
+		title = string(r[:79]) + "…"
+	}
+	bug.Fix = FixTicket{ID: "FIX-" + strings.TrimPrefix(bug.ID, "BUG-"), Title: title, Difficulty: difficulty, Deps: deps,
+		Bounty:      int64(difficulty) * j.o.BaseRate,
+		Description: fmt.Sprintf("The user reported a bug in %s (%s):\n\n%s\n", bug.TicketID, title, strings.TrimSpace(text))}
+	recs := []events.Payload{
+		events.BugAttributed{BugID: bug.ID, AttemptID: bug.AttemptID, AgentID: bug.AgentID, Commit: commit, Method: bug.Method},
+		events.TicketCreated{TicketID: bug.Fix.ID, Kind: "fix", Title: bug.Fix.Title, Difficulty: bug.Fix.Difficulty,
+			Bounty: bug.Fix.Bounty, Deps: bug.Fix.Deps, SourceBugID: bug.ID, ParentAttemptID: bug.AttemptID, Description: bug.Fix.Description},
+	}
+	for _, p := range recs {
+		if err := j.record(ctx, p); err != nil {
+			return EscapedBug{}, err
+		}
+	}
+	return bug, nil
 }

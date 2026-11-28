@@ -47,6 +47,7 @@ type StateResponse struct {
 	CapUSD       float64           `json:"cap_usd"`
 	Families     map[string]string `json:"model_families"`
 	FamilyColors map[string]string `json:"family_colors"`
+	Banner       string            `json:"banner,omitempty"`
 }
 
 func (s *Server) status(src *Source) string {
@@ -68,6 +69,9 @@ func (s *Server) getState(w http.ResponseWriter, r *http.Request) {
 	resp := StateResponse{Status: s.status(src), Mode: "arena", Families: nonNil(s.o.Families), FamilyColors: nonNil(s.o.Colors)}
 	if s.o.Workspace != nil {
 		resp.Mode = "workspace"
+	}
+	if s.o.Banner != nil {
+		resp.Banner = s.o.Banner()
 	}
 	if src != nil && src.State != nil {
 		season := src.State.Season()

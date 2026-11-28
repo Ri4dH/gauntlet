@@ -108,6 +108,13 @@ func (b *Board) Assign(id string) { b.set(id, StateInProgress) }
 // Reopen puts a ticket back up for auction.
 func (b *Board) Reopen(id string) { b.set(id, StateOpen) }
 
+// AppendDescription adds text to a ticket's description (a rejection reason).
+func (b *Board) AppendDescription(id, text string) {
+	if t := b.tickets[id]; t != nil {
+		t.Description += text
+	}
+}
+
 // Merge marks a ticket merged.
 func (b *Board) Merge(id string) { b.set(id, StateMerged) }
 

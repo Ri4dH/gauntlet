@@ -68,7 +68,7 @@ func (cr *ContainerRunner) Run(ctx context.Context, spec RunSpec) ([]ExecOutcome
 		{Source: spec.Tree, Target: "/work", ReadOnly: true},
 		{Source: outDir, Target: "/out"},
 	}
-	if !spec.NoHidden {
+	if !spec.NoHidden && cr.HiddenDir != "" {
 		mounts = append(mounts, sandbox.Mount{Source: cr.HiddenDir, Target: "/judge/tests", ReadOnly: true})
 	}
 	if spec.ClaimDir != "" {

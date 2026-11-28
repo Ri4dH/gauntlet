@@ -66,6 +66,7 @@ export function TopBar({ stream }: { stream: StreamStatus }) {
       )}
       <span class={`stream ${stream}`} title={`event stream: ${stream}`} />
       {err && <span class="error" role="alert">{err}</span>}
+      {server?.banner && <span class="banner" role="alert" title={server.banner}>{server.banner}</span>}
     </header>
   );
 }

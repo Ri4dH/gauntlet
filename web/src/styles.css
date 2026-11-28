@@ -125,3 +125,4 @@ h2 { font-size: 16px; margin: 4px 0 8px; } h3 { font-size: 14px; margin: 6px 0; 
 .lineage .row-label { fill: var(--muted); font-size: 11px; }
 .bred { margin: 6px 0; padding: 6px; background: var(--panel2); border-radius: 4px; }
 .export { display: inline-block; margin: 6px 0; }
+.banner { background: #5a3a12; color: #ffd9a0; padding: 2px 10px; border-radius: 4px; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; }

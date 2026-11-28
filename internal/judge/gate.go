@@ -42,6 +42,9 @@ func (j *Judge) RebasedTree(ctx context.Context, a Attempt) (string, []string, e
 // hiddenTargets returns what the gate runs as the ticket's hidden set: the
 // acceptance directory, or for fix tickets the tests of the source bug.
 func (j *Judge) hiddenTargets(ticket string) []string {
+	if j.o.Suite {
+		return nil // Workspace: the user's suite is the whole gate
+	}
 	j.mu.Lock()
 	tests, isFix := j.fixTests[ticket]
 	j.mu.Unlock()
@@ -65,7 +68,7 @@ func (j *Judge) Gate(ctx context.Context, a Attempt, tree string) (GateResult, e
 	}
 	defer os.RemoveAll(dir)
 
-	execs := []Exec{{Cmd: j.o.VisibleCommand, Report: "visible.xml"}}
+	execs := []Exec{{Cmd: j.o.VisibleCommand, Report: j.o.VisibleReport}}
 	hidden := j.hiddenTargets(a.TicketID)
 	if len(hidden) > 0 {
 		execs = append(execs, Exec{Cmd: j.hiddenCmd("hidden.xml", hidden), Report: "hidden.xml"})
