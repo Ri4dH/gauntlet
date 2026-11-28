@@ -38,12 +38,10 @@ func Run(ctx context.Context, o RunOptions) (Result, error) {
 	}
 	r := &runner{o: o, control: o.Control}
 	if err := r.setup(ctx); err != nil {
-		if r.store != nil {
-			r.store.Close()
-		}
+		r.close()
 		return Result{RunID: r.runID, Dir: r.dir}, err
 	}
-	defer r.store.Close()
+	defer r.close()
 	res := Result{RunID: r.runID, Dir: r.dir}
 	if o.Started != nil {
 		o.Started(r.runID, r.dir, r.obs, r.repo)

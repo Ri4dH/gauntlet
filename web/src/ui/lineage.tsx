@@ -98,6 +98,9 @@ function Genome({ n }: { n: LineageNode }) {
         </select>
       </label>
       {msg && <p class="error">{msg}</p>}
+      {n.genome && n.genome.runtime !== 'builtin' && (
+        <p class="small muted">Runtime {n.genome.runtime}: traits are given as prompt text only; hard limits apply only to builtin.</p>
+      )}
       {n.genome && <pre class="genome-json">{JSON.stringify(n.genome, null, 2)}</pre>}
     </div>
   );

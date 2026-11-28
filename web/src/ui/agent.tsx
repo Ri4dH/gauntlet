@@ -45,6 +45,9 @@ export function AgentTab() {
       </div>
       <Section title="Traits">
         <div class="chips">{traitChips(a).map((t) => <span key={t} class="chip">{t}</span>)}</div>
+        {a.runtime !== 'builtin' && (
+          <p class="small muted">{a.runtime} runs its own agent loop: these traits reach it as prompt text only, and limits such as read caps are not enforced.</p>
+        )}
         {a.genome.prompt_addendum ? (
           <details class="addendum"><summary>Prompt addendum</summary><pre>{a.genome.prompt_addendum}</pre></details>
         ) : <p class="muted">No prompt addendum.</p>}

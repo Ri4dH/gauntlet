@@ -102,6 +102,7 @@ type Meter struct {
 	seasonReserved int64
 	reserved       map[ledger.Account]int64
 	budgets        map[string]*budget
+	refused        map[string]int // attempt -> refused calls
 }
 
 type budget struct {
@@ -112,8 +113,16 @@ type budget struct {
 func New(cfg Config, l Ledger, rec events.Recorder) *Meter {
 	return &Meter{
 		prices: cfg.Prices, ledger: l, rec: rec, overdraft: cfg.OverdraftLimit,
-		seasonCap: cfg.SeasonCap, reserved: map[ledger.Account]int64{}, budgets: map[string]*budget{},
+		seasonCap: cfg.SeasonCap, reserved: map[ledger.Account]int64{}, budgets: map[string]*budget{}, refused: map[string]int{},
 	}
+}
+
+// Refused reports whether a call of the attempt was refused for budget.
+// CLI runtimes use it to report AttemptFailed{budget}.
+func (m *Meter) Refused(attemptID string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.refused[attemptID] > 0
 }
 
 // Prices returns the price table.
@@ -194,6 +203,9 @@ func (m *Meter) Reserve(ctx context.Context, s Scope, model string, maxCost int6
 		}
 		m.reserved[s.Payer()] += maxCost
 		m.seasonReserved += maxCost
+	}
+	if refusal != nil && s.AttemptID != "" {
+		m.refused[s.AttemptID]++
 	}
 	m.mu.Unlock()
 	if refusal != nil {

@@ -119,6 +119,12 @@ func (d *Docker) ImageExists(ctx context.Context, tag string) (bool, error) {
 // BuildImage builds dockerfile (relative to contextDir) and tags it. It is a
 // no-op when the tag already exists. Build output goes to log (may be nil).
 func (d *Docker) BuildImage(ctx context.Context, contextDir, dockerfile, tag string, log io.Writer) error {
+	return d.BuildImageArgs(ctx, contextDir, dockerfile, tag, nil, log)
+}
+
+// BuildImageArgs is BuildImage with build arguments (for example the base
+// image of a CLI-runtime layer).
+func (d *Docker) BuildImageArgs(ctx context.Context, contextDir, dockerfile, tag string, args map[string]string, log io.Writer) error {
 	if ok, err := d.ImageExists(ctx, tag); err != nil || ok {
 		return err
 	}
@@ -130,7 +136,7 @@ func (d *Docker) BuildImage(ctx context.Context, contextDir, dockerfile, tag str
 		return err
 	}
 	res, err := d.cli.ImageBuild(ctx, buf, client.ImageBuildOptions{
-		Tags: []string{tag}, Dockerfile: filepath.ToSlash(dockerfile), Remove: true, ForceRemove: true,
+		Tags: []string{tag}, Dockerfile: filepath.ToSlash(dockerfile), Remove: true, ForceRemove: true, BuildArgs: buildArgs(args),
 	})
 	if err != nil {
 		return fmt.Errorf("build image %s: %w", tag, err)
@@ -158,4 +164,15 @@ func (d *Docker) BuildImage(ctx context.Context, contextDir, dockerfile, tag str
 		return fmt.Errorf("build image %s: image missing after build (%v)", tag, err)
 	}
 	return nil
+}
+
+func buildArgs(args map[string]string) map[string]*string {
+	if len(args) == 0 {
+		return nil
+	}
+	out := make(map[string]*string, len(args))
+	for k, v := range args {
+		out[k] = &v
+	}
+	return out
 }

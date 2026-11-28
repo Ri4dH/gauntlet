@@ -259,7 +259,7 @@ func (g *Generation) start(ctx context.Context, round, order int, aw market.Awar
 		return nil, err
 	}
 	if err := g.env.Rec.Record(ctx, events.ActorSystem, events.AttemptStarted{AttemptID: id, TicketID: aw.Ticket.ID,
-		AgentID: ag.ID, Runtime: g.env.Runtime.Name(), BudgetCredits: budget, RaceGroup: aw.RaceGroup, BaseCommit: a.wt.Base}); err != nil {
+		AgentID: ag.ID, Runtime: runtime.NameOf(a.genome), BudgetCredits: budget, RaceGroup: aw.RaceGroup, BaseCommit: a.wt.Base}); err != nil {
 		return nil, err
 	}
 	return a, nil

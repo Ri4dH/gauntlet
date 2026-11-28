@@ -57,6 +57,9 @@ func (l *UnsafeLocal) Exec(ctx context.Context, req ExecRequest) (ExecResult, er
 	}
 	out := newCappedBuffer(req.MaxOutput)
 	cmd.Stdout, cmd.Stderr = out, out
+	if req.Stdout != nil {
+		cmd.Stdout = req.Stdout
+	}
 	err := cmd.Run()
 	res := ExecResult{Output: out.buf, Truncated: out.truncated}
 	if req.Timeout > 0 && errors.Is(ctx.Err(), context.DeadlineExceeded) {

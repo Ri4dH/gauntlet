@@ -89,6 +89,7 @@ type runner struct {
 	breeder   *evolution.Breeder
 	namer     *evolution.Namer
 	rngs      map[string]*rand.Rand
+	closers   []func() // CLI-runtime endpoints and gateway, closed when the run ends
 
 	seeds     []evolution.Genome // the original seed genomes (respawn control)
 	respawnRR int
@@ -199,7 +200,7 @@ func (r *runner) setup(ctx context.Context) error {
 	if err := r.buildRepoAndJudge(ctx); err != nil {
 		return err
 	}
-	return r.buildAgents()
+	return r.buildAgents(ctx)
 }
 
 // observe feeds every stored event to the live projections.
@@ -287,7 +288,7 @@ func (r *runner) buildRepoAndJudge(ctx context.Context) error {
 	return err
 }
 
-func (r *runner) buildAgents() error {
+func (r *runner) buildAgents(ctx context.Context) error {
 	r.llm = r.o.LLM
 	if r.llm == nil {
 		refDir, _ := r.s.Path(r.s.ReferenceDir)
@@ -303,7 +304,9 @@ func (r *runner) buildAgents() error {
 	if err != nil {
 		return err
 	}
-	r.runtime = rt
+	if r.runtime, err = r.withCLI(ctx, rt); err != nil {
+		return err
+	}
 	progress := func(attemptID, agentID string) runtime.ProgressSink {
 		return runtime.NewEventSink(r.rec, attemptID, agentID, 0)
 	}
@@ -311,15 +314,15 @@ func (r *runner) buildAgents() error {
 	if err := os.MkdirAll(scratch, 0o755); err != nil {
 		return err
 	}
-	r.reviewer = review.NewReviewer(&review.BuiltinSession{Runtime: rt, Engine: r.o.Docker, Image: r.image, Limits: r.limits,
+	r.reviewer = review.NewReviewer(&review.BuiltinSession{Runtime: r.runtime, Engine: r.o.Docker, Image: r.image, Limits: r.limits,
 		Trees: r.judge, Export: r.repo, Budgets: r.meter, Genome: r.roster.Genome, Progress: progress, Scratch: scratch},
 		r.judge, r.market, r.rec, r.rng("review"))
 	ceiling := ledger.USDToCredits(r.s.Budget.AttemptMaxUSD)
 	r.subs, err = subcontract.New(subcontract.Options{
 		Config: subcontract.Config{MaxPerAttempt: r.s.Economy.MaxSubcontractsPerAttempt, Timeout: r.s.Economy.SubcontractTimeout.Std(),
-			Runtime: rt.Name(), BudgetCeiling: ceiling},
+			Runtime: "builtin", BudgetCeiling: ceiling},
 		Market: r.market, Ledger: r.ledger, Recorder: r.rec, Repo: r.repo, Pool: r.roster, Bids: r.bidClient, Stats: r.stats,
-		Worker: &subcontract.BuiltinWorker{Runtime: rt, Engine: r.o.Docker, Image: r.image, Limits: r.limits, Repo: r.repo,
+		Worker: &subcontract.BuiltinWorker{Runtime: r.runtime, Engine: r.o.Docker, Image: r.image, Limits: r.limits, Repo: r.repo,
 			Budgets: r.meter, Genome: r.roster.Genome, Progress: progress, Scratch: scratch},
 		Acceptor: r.judge, RNG: r.rng("subcontract"),
 	})
@@ -384,4 +387,15 @@ func copyDir(src, dst string) error {
 		}
 		return os.WriteFile(target, b, 0o644)
 	})
+}
+
+// close ends the run's CLI-runtime endpoints and gateway, then the store.
+func (r *runner) close() {
+	for i := len(r.closers) - 1; i >= 0; i-- {
+		r.closers[i]()
+	}
+	r.closers = nil
+	if r.store != nil {
+		r.store.Close()
+	}
 }

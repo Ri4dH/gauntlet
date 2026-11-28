@@ -59,11 +59,12 @@ func (w *BuiltinWorker) Work(ctx context.Context, job Job) (WorkResult, error) {
 	if err != nil {
 		return WorkResult{}, err
 	}
-	h, err := w.Engine.Start(ctx, sandbox.AgentSpec(w.Image, wt.Path, ph, w.Limits, sandbox.NetworkNone,
-		map[string]string{"gauntlet.role": "subcontract", "gauntlet.attempt": job.AttemptID}))
+	h, release, err := runtime.StartAgent(ctx, w.Engine, w.Runtime, runtime.ProvisionRequest{AttemptID: job.AttemptID, AgentID: job.AgentID,
+		Genome: g}, w.Image, wt.Path, ph, w.Limits, map[string]string{"gauntlet.role": "subcontract", "gauntlet.attempt": job.AttemptID})
 	if err != nil {
 		return WorkResult{}, fmt.Errorf("subcontract: start container: %w", err)
 	}
+	defer release()
 	defer h.Close(cleanup) //nolint:errcheck // best effort
 
 	w.Budgets.SetBudget(job.AttemptID, job.Budget)

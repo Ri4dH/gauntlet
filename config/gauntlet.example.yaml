@@ -31,19 +31,39 @@ model_families:
 #   anthropic: "#e07b39"
 
 runtimes:
+  # CLI runtimes run in a container on the internal network. Templates may use
+  # {{.Prompt}}, {{.PromptFile}}, {{.SystemAddendum}}, {{.SystemFile}}, {{.Model}},
+  # {{.MaxTurns}}, {{.ProxyURL}}, {{.MCPURL}}, {{.MCPConfig}} and {{.AttemptToken}};
+  # each command element becomes one argument (no shell). The flags are examples:
+  # check each one against the installed CLI's --help when you build the image.
   claude-code:
     cli_image: config/images/claude-code.Dockerfile
-    # Flags are examples: check them against `claude --help` when building the image.
     command: ["claude", "-p", "{{.Prompt}}", "--output-format", "stream-json", "--verbose",
               "--model", "{{.Model}}", "--append-system-prompt", "{{.SystemAddendum}}",
-              "--max-turns", "{{.MaxTurns}}", "--mcp-config", "/gauntlet/mcp.json",
+              "--max-turns", "{{.MaxTurns}}", "--mcp-config", "{{.MCPConfig}}",
               "--dangerously-skip-permissions"]
-    env: { ANTHROPIC_BASE_URL: "{{.ProxyURL}}/anthropic", ANTHROPIC_API_KEY: "{{.AttemptToken}}" }
+    env:
+      ANTHROPIC_BASE_URL: "{{.ProxyURL}}/anthropic"
+      ANTHROPIC_API_KEY: "{{.AttemptToken}}"
+      MCP_TOOL_TIMEOUT: "1800000"          # ms; subcontract calls block until the work settles
+      DISABLE_TELEMETRY: "1"
+      DISABLE_AUTOUPDATER: "1"
+    # Models the CLI may call besides the genome's (for example a small model it
+    # uses for housekeeping). Each needs a price entry.
+    allowed_extra_models: []
     progress_parser: claude-stream-json
   codex:
     cli_image: config/images/codex.Dockerfile
-    command: ["codex", "exec", "--json", "--model", "{{.Model}}", "{{.Prompt}}"]
-    env: { OPENAI_BASE_URL: "{{.ProxyURL}}/openai/v1", OPENAI_API_KEY: "{{.AttemptToken}}" }
+    command: ["codex", "exec", "--json", "--skip-git-repo-check", "--model", "{{.Model}}",
+              "-c", "mcp_servers.gauntlet.url=\"{{.MCPURL}}\"",
+              "-c", "mcp_servers.gauntlet.bearer_token_env_var=\"GAUNTLET_MCP_TOKEN\"",
+              "-c", "mcp_servers.gauntlet.tool_timeout_sec=1800",
+              "{{.Prompt}}"]
+    env:
+      OPENAI_BASE_URL: "{{.ProxyURL}}/openai/v1"
+      OPENAI_API_KEY: "{{.AttemptToken}}"
+      GAUNTLET_MCP_TOKEN: "{{.AttemptToken}}"
+      CODEX_HOME: "/tmp/codex"
     progress_parser: codex-jsonl
 
 sandbox:

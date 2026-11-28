@@ -108,11 +108,13 @@ func (r *runner) heldout(ctx context.Context, gen int) error {
 }
 
 func (r *runner) heldoutOne(ctx context.Context, run *heldoutRun, wt *gitx.Worktree, ph string) error {
-	h, err := r.o.Docker.Start(ctx, sandbox.AgentSpec(r.image, wt.Path, ph, r.limits, sandbox.NetworkNone,
-		map[string]string{"gauntlet.role": "heldout", "gauntlet.attempt": run.id}))
+	h, release, err := runtime.StartAgent(ctx, r.o.Docker, r.runtime, runtime.ProvisionRequest{AttemptID: run.id, AgentID: run.agent.ID,
+		Genome: run.agent.Genome, Heldout: true}, r.image, wt.Path, ph, r.limits,
+		map[string]string{"gauntlet.role": "heldout", "gauntlet.attempt": run.id})
 	if err != nil {
 		return fmt.Errorf("held-out: start container: %w", err)
 	}
+	defer release()
 	defer h.Close(context.WithoutCancel(ctx)) //nolint:errcheck // best effort
 	bounty := run.ticket.BountyFor(r.s.Economy.BaseRate)
 	budget := ledger.CeilMul(r.s.Economy.AttemptBudgetMultiplier, bounty)

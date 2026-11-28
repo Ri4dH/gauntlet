@@ -25,6 +25,7 @@ type attempt struct {
 	view                  runtime.TicketView
 	wt                    *gitx.Worktree
 	h                     sandbox.Handle
+	release               func() // undoes the runtime's provisioning
 	sink                  *runtime.EventSink
 	session               *runtime.Session
 	tools                 runtime.ToolHost
@@ -88,14 +89,15 @@ func (g *Generation) prepare(ctx context.Context, a *attempt) error {
 	return nil
 }
 
-// startContainer starts the attempt's no-network agent container.
+// startContainer starts the attempt's agent container (see runtime.StartAgent).
 func (g *Generation) startContainer(ctx context.Context, a *attempt) error {
-	h, err := g.env.Engine.Start(ctx, sandbox.AgentSpec(g.env.Image, a.wt.Path, g.placeholder, g.env.Limits,
-		sandbox.NetworkNone, map[string]string{"gauntlet.role": "attempt", "gauntlet.attempt": a.id}))
+	h, release, err := runtime.StartAgent(ctx, g.env.Engine, g.env.Runtime,
+		runtime.ProvisionRequest{AttemptID: a.id, AgentID: a.agentID, Genome: a.genome}, g.env.Image, a.wt.Path, g.placeholder,
+		g.env.Limits, map[string]string{"gauntlet.role": "attempt", "gauntlet.attempt": a.id})
 	if err != nil {
 		return fmt.Errorf("work: start container for %s: %w", a.id, err)
 	}
-	a.h = h
+	a.h, a.release = h, release
 	return nil
 }
 
@@ -222,6 +224,9 @@ func (g *Generation) cleanup(ctx context.Context, a *attempt) {
 	ctx = context.WithoutCancel(ctx)
 	if a.h != nil {
 		a.h.Close(ctx) //nolint:errcheck // best effort
+	}
+	if a.release != nil {
+		a.release()
 	}
 	if a.wt != nil {
 		a.wt.Remove(ctx) //nolint:errcheck // best effort; the branch keeps the commits

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 )
@@ -95,6 +96,9 @@ type ExecRequest struct {
 	Timeout time.Duration
 	// MaxOutput caps captured combined output in bytes (0 = 1 MiB).
 	MaxOutput int
+	// Stdout, if set, receives stdout as it is produced (uncapped); Output
+	// then holds only stderr. CLI runtimes stream their event lines here.
+	Stdout io.Writer
 }
 
 // ExecResult is the outcome of a command.

@@ -16,11 +16,18 @@ type Grant struct {
 	BudgetKey string
 	// Models restricts which models may be called; empty allows any priced model.
 	Models []string
+	// Purpose is "attempt" (the default, paid by the agent) or "heldout"
+	// (paid by the system).
+	Purpose string
 }
 
 // Scope returns the metering scope for calls made with this grant.
 func (g Grant) Scope() Scope {
-	return Scope{Purpose: "attempt", AgentID: g.AgentID, AttemptID: g.AttemptID, BudgetKey: g.BudgetKey}
+	purpose := g.Purpose
+	if purpose == "" {
+		purpose = "attempt"
+	}
+	return Scope{Purpose: purpose, AgentID: g.AgentID, AttemptID: g.AttemptID, BudgetKey: g.BudgetKey}
 }
 
 func (g Grant) allows(model string) bool {

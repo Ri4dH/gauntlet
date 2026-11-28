@@ -66,6 +66,9 @@ type Proxy struct {
 	DefaultMaxTokens int
 	// MaxBodyBytes caps request bodies.
 	MaxBodyBytes int64
+	// Bind, if set, gives a call the context of its attempt (so its events
+	// are recorded with the attempt's other events).
+	Bind func(ctx context.Context, g Grant) context.Context
 }
 
 // NewProxy returns a proxy. The first anthropic and openai upstreams serve
@@ -160,6 +163,9 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		proxyError(w, http.StatusUnauthorized, "authentication_error", "invalid or expired attempt token")
 		return
+	}
+	if p.Bind != nil {
+		r = r.WithContext(p.Bind(r.Context(), grant))
 	}
 	rt, ok := p.route(r.URL.Path)
 	if !ok {

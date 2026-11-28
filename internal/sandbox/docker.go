@@ -163,7 +163,11 @@ func (h *dockerHandle) Exec(ctx context.Context, req ExecRequest) (ExecResult, e
 	out := newCappedBuffer(req.MaxOutput)
 	done := make(chan error, 1)
 	go func() {
-		_, err := stdcopy.StdCopy(out, out, att.Reader)
+		var stdout io.Writer = out
+		if req.Stdout != nil {
+			stdout = req.Stdout
+		}
+		_, err := stdcopy.StdCopy(stdout, out, att.Reader)
 		done <- err
 	}()
 	// The Go-side deadline is a backstop slightly after the in-container kill.
