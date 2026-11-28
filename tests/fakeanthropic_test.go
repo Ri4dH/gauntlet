@@ -35,7 +35,9 @@ var claudeScript = []step{
 	{"Write", func(wd string) map[string]any {
 		return map[string]any{"file_path": strings.TrimRight(wd, "/") + "/hello.txt", "content": "hello from the real CLI\n"}
 	}},
-	{"Bash", func(string) map[string]any { return map[string]any{"command": "python -m pytest -q || true", "description": "run tests"} }},
+	{"Bash", func(string) map[string]any {
+		return map[string]any{"command": "python -m pytest -q || true", "description": "run tests"}
+	}},
 	{"mcp__gauntlet__submit", func(string) map[string]any { return map[string]any{"summary": "wrote hello.txt"} }},
 }
 
