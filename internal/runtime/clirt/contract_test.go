@@ -31,6 +31,15 @@ var (
 	stubErr  error
 )
 
+// TestMain removes the compiled stub CLI when the tests end.
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if stubPath != "" {
+		os.RemoveAll(filepath.Dir(stubPath))
+	}
+	os.Exit(code)
+}
+
 // buildStub compiles testdata/stubcli once per test binary.
 func buildStub(t *testing.T) string {
 	t.Helper()

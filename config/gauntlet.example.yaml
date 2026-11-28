@@ -46,6 +46,7 @@ runtimes:
       ANTHROPIC_BASE_URL: "{{.ProxyURL}}/anthropic"
       ANTHROPIC_API_KEY: "{{.AttemptToken}}"
       MCP_TOOL_TIMEOUT: "1800000"          # ms; subcontract calls block until the work settles
+      ENABLE_TOOL_SEARCH: "false"          # list the gauntlet MCP tools up front (no ToolSearch round trip)
       DISABLE_TELEMETRY: "1"
       DISABLE_AUTOUPDATER: "1"
     # Models the CLI may call besides the genome's (for example a small model it
