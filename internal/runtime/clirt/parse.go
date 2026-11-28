@@ -3,6 +3,7 @@ package clirt
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -55,19 +56,22 @@ func commandStep(cmd string, tp []string) Step {
 	return Step{runtime.KindRun, "run " + cmd}
 }
 
-// unwrapShell strips a `bash -lc '...'` style wrapper from a command line.
+// shellWrapRe matches a `bash -lc '...'` style wrapper, with or without a
+// path to the shell (Codex runs `/usr/bin/bash -lc "..."`).
+var shellWrapRe = regexp.MustCompile(`^(?:\S*/)?(?:bash|sh|zsh)\s+-l?c\s+(.+)$`)
+
+// unwrapShell strips a shell wrapper from a command line.
 func unwrapShell(cmd string) string {
 	cmd = strings.TrimSpace(cmd)
-	for _, pre := range []string{"bash -lc ", "bash -c ", "sh -lc ", "sh -c ", "/bin/bash -lc ", "/bin/sh -c ", "zsh -lc "} {
-		if rest, ok := strings.CutPrefix(cmd, pre); ok {
-			rest = strings.TrimSpace(rest)
-			if len(rest) >= 2 && (rest[0] == '\'' || rest[0] == '"') && rest[len(rest)-1] == rest[0] {
-				rest = rest[1 : len(rest)-1]
-			}
-			return rest
-		}
+	m := shellWrapRe.FindStringSubmatch(cmd)
+	if m == nil {
+		return cmd
 	}
-	return cmd
+	rest := strings.TrimSpace(m[1])
+	if len(rest) >= 2 && (rest[0] == '\'' || rest[0] == '"') && rest[len(rest)-1] == rest[0] {
+		rest = rest[1 : len(rest)-1]
+	}
+	return rest
 }
 
 // mcpStep maps a call to the gauntlet MCP server.

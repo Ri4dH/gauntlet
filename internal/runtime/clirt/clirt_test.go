@@ -135,3 +135,18 @@ func TestSystemAddendumCarriesTraitsAsText(t *testing.T) {
 		t.Errorf("revise prompt must wrap untrusted feedback:\n%s", rev)
 	}
 }
+
+func TestUnwrapShell(t *testing.T) {
+	for in, want := range map[string]string{
+		"bash -lc 'pytest -q'":                   "pytest -q",
+		`/usr/bin/bash -lc "printf 'x' > a.txt"`: "printf 'x' > a.txt",
+		"/bin/sh -c ls":                          "ls",
+		"zsh -lc 'go test ./...'":                "go test ./...",
+		"python -m pytest -q":                    "python -m pytest -q",
+		"bashful -c x":                           "bashful -c x",
+	} {
+		if got := unwrapShell(in); got != want {
+			t.Errorf("unwrapShell(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

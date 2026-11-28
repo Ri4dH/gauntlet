@@ -3,6 +3,7 @@ package tests
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -269,4 +270,110 @@ type refuseBuiltin struct{}
 func (refuseBuiltin) Name() string { return "builtin" }
 func (refuseBuiltin) Run(context.Context, runtime.AttemptSpec, runtime.ProgressSink) (runtime.AttemptResult, error) {
 	return runtime.AttemptResult{}, nil
+}
+
+// TestRealCodexInContainer runs the codex image built from
+// config/images/codex.Dockerfile with the shipped template, behind the
+// gateway, against a scripted fake Responses API. Run with
+// GAUNTLET_REAL_CLI=codex-docker.
+func TestRealCodexInContainer(t *testing.T) {
+	if !strings.Contains(os.Getenv("GAUNTLET_REAL_CLI"), "codex-docker") {
+		t.Skip("set GAUNTLET_REAL_CLI=codex-docker to build the codex image and run it")
+	}
+	d := docker(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
+	defer cancel()
+	fake, upstream := newFakeOpenAI(t)
+	imgDir, _ := filepath.Abs(filepath.Join("..", "seasons", "season0", "image"))
+	hash, _ := sandbox.ContextHash(imgDir)
+	base := "gauntlet/season0:" + hash
+	if err := d.BuildImage(ctx, imgDir, "Dockerfile", base, nil); err != nil {
+		t.Fatal(err)
+	}
+	g, err := config.LoadGlobal(filepath.Join("..", "config", "gauntlet.example.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GAUNTLET_TEST_FAKE_KEY", "sk-fake")
+	g.Providers = []config.Provider{{Name: "openai", Kind: config.KindOpenAI, BaseURL: upstream.URL + "/v1", APIKeyEnv: "GAUNTLET_TEST_FAKE_KEY",
+		Models: []string{"gpt-test"}}}
+	rt := g.Runtimes["codex"]
+	abs, _ := filepath.Abs(filepath.Join("..", rt.CLIImage))
+	rt.CLIImage = abs
+	g.Runtimes["codex"] = rt
+
+	store := events.NewMemStore()
+	w := events.NewWriter(store, events.Meta{SeasonID: "s", Generation: 1, Round: 1})
+	l := ledger.New(w)
+	l.Mint(ctx, ledger.AgentAccount("a1"), 1_000_000, "start")
+	prices, _ := meter.NewPriceTable(map[string]config.Price{"gpt-test": {USDPerMTok: config.TokenPrices{Input: 1, Output: 4}}})
+	m := meter.New(meter.Config{Prices: prices}, l, &events.Router{Default: w})
+	m.SetBudget("att-x1", 1_000_000)
+	name := "codex"
+	limits := sandbox.Limits{CPUs: 2, Memory: 2 << 30, PidsLimit: 512}
+	dispatch, closers, err := season.WithCLI(ctx, &refuseBuiltin{}, season.CLISetup{Global: g, Docker: d, Meter: m,
+		Seeds: []config.GenomeSpec{{Model: "gpt-test", Runtime: &name}}, RunID: "realcodex-test", Dir: t.TempDir(),
+		Image: base, Limits: limits, TestPatterns: []string{"pytest"}, Log: t.Logf})
+	defer func() {
+		for i := len(closers) - 1; i >= 0; i-- {
+			closers[i]()
+		}
+	}()
+	if err != nil {
+		t.Fatal(err)
+	}
+	genome := evolution.DefaultGenome("gpt-test")
+	genome.Runtime = "codex"
+	work := t.TempDir()
+	ph, _ := sandbox.WriteGitPlaceholder(t.TempDir())
+	h, release, err := runtime.StartAgent(ctx, d, dispatch, runtime.ProvisionRequest{AttemptID: "att-x1", AgentID: "a1", Genome: genome},
+		base, work, ph, limits, map[string]string{"gauntlet.role": "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	defer h.Close(context.Background())
+	steps := &stepLog{}
+	runCtx, stopRun := context.WithTimeout(ctx, 3*time.Minute)
+	defer stopRun()
+	res, err := dispatch.Run(runCtx, runtime.AttemptSpec{AttemptID: "att-x1", AgentID: "a1", Genome: genome,
+		Ticket:    runtime.TicketView{ID: "T1", Title: "Say hello", Description: "Write hello.txt.", Difficulty: 1},
+		Container: h, Workspace: dirDiff(work), Budget: 1_000_000}, steps)
+	t.Logf("model requests: %v", fake.paths)
+	for i, rq := range fake.requests {
+		t.Logf("request %d tools: %v", i, toolNames(rq))
+		if tl, ok := rq["tools"].([]any); ok && os.Getenv("GAUNTLET_REAL_CLI_DEBUG") != "" {
+			for _, x := range tl {
+				if b, _ := json.Marshal(x); strings.Contains(string(b), "gauntlet") || strings.Contains(string(b), "exec_command") {
+					t.Logf("tool: %s", b)
+				}
+			}
+		}
+	}
+	t.Logf("progress: %v", steps.steps)
+	if err != nil || !res.Submitted || res.Summary != "wrote hello.txt" {
+		t.Fatalf("run: %+v %v", res, err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(work, "hello.txt")); string(b) != "hello from the real CLI\n" {
+		t.Errorf("hello.txt = %q", b)
+	}
+	for _, s := range []string{"read: read ticket info", "submit: submit"} {
+		found := false
+		for _, got := range steps.steps {
+			found = found || got == s
+		}
+		if !found {
+			t.Errorf("missing progress %q", s)
+		}
+	}
+	evs, _ := store.ReadFrom(ctx, 1, 0)
+	metered := 0
+	for _, e := range evs {
+		if e.Type == "TokensMetered" {
+			metered++
+		}
+	}
+	if metered == 0 {
+		t.Error("no call was metered")
+	}
 }

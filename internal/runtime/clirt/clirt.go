@@ -239,7 +239,10 @@ func (r *Runtime) Run(ctx context.Context, spec runtime.AttemptSpec, sink runtim
 			sink.Progress(ctx, s.Kind, s.Label) //nolint:errcheck // progress is best effort
 		}
 	}}
-	res, err := spec.Container.Exec(ctx, sandbox.ExecRequest{Cmd: argv, Env: env, Workdir: "/work", Stdout: lines, MaxOutput: stderrCap})
+	// An empty, closed stdin: some CLIs (Codex) read extra input from a
+	// non-terminal stdin and would otherwise wait forever.
+	res, err := spec.Container.Exec(ctx, sandbox.ExecRequest{Cmd: argv, Env: env, Workdir: "/work", Stdin: []byte{}, Stdout: lines,
+		MaxOutput: stderrCap})
 	lines.flush()
 	out := runtime.AttemptResult{Session: sess}
 	if err != nil {

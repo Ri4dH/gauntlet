@@ -126,6 +126,27 @@ func (c *mcpClient) tool(name string, args map[string]any) string {
 	return text
 }
 
+// codexProvider reads the custom model provider from -c overrides, as
+// Codex does (it ignores OPENAI_BASE_URL).
+func codexProvider(args []string) (baseURL, key string) {
+	for i, a := range args {
+		if a != "-c" || i+1 >= len(args) {
+			continue
+		}
+		k, v, _ := strings.Cut(args[i+1], "=")
+		v = strings.Trim(v, `"`)
+		switch k {
+		case "model_providers.gauntlet.base_url":
+			baseURL = v
+		case "model_providers.gauntlet.env_key":
+			key = os.Getenv(v)
+		}
+	}
+	return baseURL, key
+}
+
+var cliArgs []string
+
 // model calls the model through the meter proxy, like the CLI's own client.
 func model(name string, maxTokens int) (int, string) {
 	var url, body string
@@ -136,8 +157,12 @@ func model(name string, maxTokens int) (int, string) {
 		hdr.Set("anthropic-version", "2023-06-01")
 		body = fmt.Sprintf(`{"model":%q,"max_tokens":%d,"messages":[{"role":"user","content":"hi"}]}`, name, maxTokens)
 	} else {
-		url = os.Getenv("OPENAI_BASE_URL") + "/chat/completions"
-		hdr.Set("Authorization", "Bearer "+os.Getenv("OPENAI_API_KEY"))
+		base, key := codexProvider(cliArgs)
+		if base == "" {
+			fail("no model provider configured (-c model_providers.gauntlet.base_url)")
+		}
+		url = base + "/chat/completions"
+		hdr.Set("Authorization", "Bearer "+key)
 		body = fmt.Sprintf(`{"model":%q,"max_tokens":%d,"messages":[{"role":"user","content":"hi"}]}`, name, maxTokens)
 	}
 	req, _ := http.NewRequest("POST", url, strings.NewReader(body))
@@ -189,6 +214,7 @@ func main() {
 	}
 	dialect = os.Args[1]
 	args := os.Args[2:]
+	cliArgs = args
 	scenario := os.Getenv("STUB_SCENARIO")
 	if dialect == "claude" {
 		emit(map[string]any{"type": "system", "subtype": "init", "model": flag(args, "--model"),

@@ -55,16 +55,23 @@ runtimes:
     progress_parser: claude-stream-json
   codex:
     cli_image: config/images/codex.Dockerfile
-    command: ["codex", "exec", "--json", "--skip-git-repo-check", "--model", "{{.Model}}",
+    # Checked with Codex 0.172: it ignores OPENAI_BASE_URL, so the meter proxy
+    # is configured as a custom model provider. The container is the sandbox,
+    # so Codex's own sandbox (which needs kernel features the container lacks) is off.
+    command: ["codex", "exec", "--json", "--skip-git-repo-check", "--ephemeral",
+              "--dangerously-bypass-approvals-and-sandbox", "--model", "{{.Model}}",
+              "-c", "model_provider=\"gauntlet\"",
+              "-c", "model_providers.gauntlet.name=\"Gauntlet meter\"",
+              "-c", "model_providers.gauntlet.base_url=\"{{.ProxyURL}}/openai/v1\"",
+              "-c", "model_providers.gauntlet.env_key=\"OPENAI_API_KEY\"",
+              "-c", "model_providers.gauntlet.wire_api=\"responses\"",
               "-c", "mcp_servers.gauntlet.url=\"{{.MCPURL}}\"",
               "-c", "mcp_servers.gauntlet.bearer_token_env_var=\"GAUNTLET_MCP_TOKEN\"",
               "-c", "mcp_servers.gauntlet.tool_timeout_sec=1800",
               "{{.Prompt}}"]
     env:
-      OPENAI_BASE_URL: "{{.ProxyURL}}/openai/v1"
       OPENAI_API_KEY: "{{.AttemptToken}}"
       GAUNTLET_MCP_TOKEN: "{{.AttemptToken}}"
-      CODEX_HOME: "/tmp/codex"
     progress_parser: codex-jsonl
 
 sandbox:
