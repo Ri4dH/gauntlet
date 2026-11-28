@@ -60,7 +60,7 @@ Every payload is a Go struct in `internal/events/types.go` with JSON tags. These
 | `GenomeBred` | genome_id, parent_genome_ids[], crossover (map trait→parent), mutations[] ({trait, from, to}), change_note | evolution |
 | `AgentBankrupt` | agent_id, balance | market |
 | `AgentEliminated` | agent_id, reason (`bankrupt`\|`bottom_rank`), rank, fitness | evolution |
-| `TicketCreated` | ticket_id, kind (`feature`\|`fix`\|`sub`), title, difficulty, bounty, deps[], parent_attempt_id? , source_bug_id? | work / workspace / subcontract / judge |
+| `TicketCreated` | ticket_id, kind (`feature`\|`fix`\|`sub`), title, difficulty, bounty, deps[], parent_attempt_id? , source_bug_id?, description?, acceptance_criteria[]? | season (each generation's regular tickets) / workspace / subcontract / judge |
 | `TicketOpened` | ticket_id | work |
 | `BountyEscalated` | ticket_id, bounty, escalation | market |
 | `TicketUnassignable` | ticket_id | market |
@@ -70,9 +70,9 @@ Every payload is a Go struct in `internal/events/types.go` with JSON tags. These
 | `BidDeclined` | ticket_id, agent_id, reason (`no_bid`\|`invalid`\|`low_confidence`\|`unaffordable`) | market |
 | `AuctionResolved` | ticket_id, winner_ids[], race (bool), effective_prices (map agent→float, for display only) | market |
 | `Transfer` | from, to, amount, reason, ref (see `economy.md` for accounts and reasons) | ledger |
-| `AttemptStarted` | attempt_id, ticket_id, agent_id, runtime, budget_credits, race_group? | work |
+| `AttemptStarted` | attempt_id, ticket_id, agent_id, runtime, budget_credits, race_group?, base_commit? | work |
 | `AttemptProgress` | attempt_id, step (int), kind (`plan`\|`read`\|`search`\|`edit`\|`run`\|`test`\|`think`\|`subcontract`\|`revise`\|`submit`), label (≤ 80 chars) | runtime |
-| `AttemptSubmitted` | attempt_id, summary, files_changed, lines_added, lines_removed | runtime |
+| `AttemptSubmitted` | attempt_id, summary, files_changed, lines_added, lines_removed, base_commit?, head_commit? | work / subcontract |
 | `AttemptFailed` | attempt_id, reason (`static_check`\|`gate`\|`bug_claim`\|`timeout`\|`budget`\|`runtime_error`\|`merge_conflict`\|`user_rejected`\|`no_submission`) | work / judge |
 | `AttemptCancelled` | attempt_id, reason (`race_lost`\|`season_stopped`\|`contractor_ended`) | work / subcontract |
 | `TokensMetered` | account, agent_id?, attempt_id?, purpose (`attempt`\|`bid`\|`review`\|`mutator`\|`ticket_writer`\|`heldout`), model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost | meter |
@@ -275,6 +275,14 @@ The API binds to `127.0.0.1:7420` by default. `--listen` and `--auth-token` enab
 | `POST /api/tickets/{id}/bug` {text} | Workspace: report a bug on a merged ticket |
 | `GET /api/genomes/{id}/export?format=yaml\|claude-md\|agents-md\|skill` | Export |
 | `WS /ws/events?from=<seq>` | Backlog from `seq`, then live events, one JSON event per message |
+
+API rules (`internal/api`; the read models are folded by `internal/proj`):
+- Errors are `{"error": "..."}` with a 4xx/5xx status: 400 invalid input, 401 missing or wrong token, 403 foreign `Host`, 404 unknown resource, 405 wrong method, 409 not possible in this mode or state (for example season controls in replay, Workspace endpoints in Arena, any read before a season is loaded), 413 body over 64 KB, 415 a POST that is not `application/json`, 501 export before it exists.
+- POST bodies must be `application/json` (which also forces a CORS preflight the server never grants), are decoded strictly (unknown fields are an error) and validated with the limits in `workspace.md`.
+- Without a token the server answers only requests whose `Host` is a localhost name (DNS-rebinding protection), and the WebSocket accepts only same-origin connections. Binding to a non-loopback address requires a token. Browsers cannot set headers on a WebSocket, so `/ws/events` also accepts the token as `?access_token=`; no other endpoint does.
+- `?from=0` and a missing `from` mean "from the start".
+- `GET /api/attempts/{id}/diff` returns `{attempt_id, base_commit, head_commit, live, diff}`: the uncommitted worktree (staged into a temporary index, so the attempt's own index is untouched) while the attempt runs, otherwise its last submission.
+- `gauntlet serve --replay <run_id>` serves a finished run read-only; `gauntlet serve --season <dir> [--start]` enables the Arena controls. Pause takes effect at the next round boundary; stop ends the season with `SeasonEnded{stopped}`.
 
 ## Configuration
 

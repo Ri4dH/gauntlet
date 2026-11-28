@@ -142,6 +142,11 @@ type TicketCreated struct {
 	Deps            []string `json:"deps"`
 	ParentAttemptID string   `json:"parent_attempt_id,omitempty"`
 	SourceBugID     string   `json:"source_bug_id,omitempty"`
+	// Description and AcceptanceCriteria make the log self-contained for
+	// replay (ticket detail). Sub tickets leave them out: their text was
+	// written by an agent.
+	Description        string   `json:"description,omitempty"`
+	AcceptanceCriteria []string `json:"acceptance_criteria,omitempty"`
 }
 
 // Validate implements Validator.
@@ -250,6 +255,7 @@ type AttemptStarted struct {
 	Runtime       string `json:"runtime"`
 	BudgetCredits int64  `json:"budget_credits"`
 	RaceGroup     string `json:"race_group,omitempty"`
+	BaseCommit    string `json:"base_commit,omitempty"`
 }
 
 // AttemptProgress records one step of an attempt (drives the UI).
@@ -276,6 +282,10 @@ type AttemptSubmitted struct {
 	FilesChanged int    `json:"files_changed"`
 	LinesAdded   int    `json:"lines_added"`
 	LinesRemoved int    `json:"lines_removed"`
+	// BaseCommit..HeadCommit is the submitted change (the base moves when a
+	// conflict turn rebases the attempt).
+	BaseCommit string `json:"base_commit,omitempty"`
+	HeadCommit string `json:"head_commit,omitempty"`
 }
 
 // AttemptFailed records a failed attempt.

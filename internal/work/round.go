@@ -54,7 +54,9 @@ type Env struct {
 	RNG      *rand.Rand // auctions
 	// Fitness returns an agent's fitness so far this generation.
 	Fitness func(agentID string) int64
-	Cfg     Config
+	// Pause, if set, is waited on before every round.
+	Pause *Pause
+	Cfg   Config
 }
 
 // End reasons of a generation's round loop.
@@ -114,6 +116,11 @@ func (g *Generation) Run(ctx context.Context) (string, int, error) {
 	for round := 1; ; round++ {
 		if reason := g.done(round); reason != "" {
 			return reason, round - 1, nil
+		}
+		if g.env.Pause != nil {
+			if err := g.env.Pause.Wait(ctx); err != nil {
+				return "", round, err
+			}
 		}
 		g.setRound(round)
 		if err := g.round(ctx, round); err != nil {
@@ -244,15 +251,15 @@ func (g *Generation) start(ctx context.Context, round, order int, aw market.Awar
 	balance := g.env.Ledger.Balance(ledger.AgentAccount(ag.ID))
 	budget := g.env.Market.AttemptBudget(balance, w.Price, g.env.Cfg.AttemptCeiling)
 	g.env.Meter.SetBudget(id, budget)
-	if err := g.env.Rec.Record(ctx, events.ActorSystem, events.AttemptStarted{AttemptID: id, TicketID: aw.Ticket.ID,
-		AgentID: ag.ID, Runtime: g.env.Runtime.Name(), BudgetCredits: budget, RaceGroup: aw.RaceGroup}); err != nil {
-		return nil, err
-	}
 	a := &attempt{id: id, agentID: ag.ID, ticketID: aw.Ticket.ID, raceGroup: aw.RaceGroup, order: order,
 		price: w.Price, budget: budget, genome: ag.Genome, buf: events.NewBuffer(g.env.Writer.Meta()),
 		view: runtime.TicketView{ID: bt.ID, Title: bt.Title, Description: bt.Description,
 			AcceptanceCriteria: bt.AcceptanceCriteria, Difficulty: bt.Difficulty}}
 	if err := g.prepare(ctx, a); err != nil {
+		return nil, err
+	}
+	if err := g.env.Rec.Record(ctx, events.ActorSystem, events.AttemptStarted{AttemptID: id, TicketID: aw.Ticket.ID,
+		AgentID: ag.ID, Runtime: g.env.Runtime.Name(), BudgetCredits: budget, RaceGroup: aw.RaceGroup, BaseCommit: a.wt.Base}); err != nil {
 		return nil, err
 	}
 	return a, nil

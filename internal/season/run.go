@@ -45,6 +45,9 @@ func Run(ctx context.Context, o RunOptions) (Result, error) {
 	}
 	defer r.store.Close()
 	res := Result{RunID: r.runID, Dir: r.dir}
+	if o.Started != nil {
+		o.Started(r.runID, r.dir, r.obs, r.repo)
+	}
 	reason, gens, err := r.season(ctx)
 	res.Generations = gens
 	if err != nil {
@@ -143,6 +146,13 @@ func (r *runner) generation(ctx context.Context, gen int) (string, genResult, er
 	}
 	if err := r.rec.Record(ctx, events.ActorSystem, events.GenerationStarted{Generation: gen, BaseCommit: r.base, TicketIDs: ids}); err != nil {
 		return "", genResult{}, err
+	}
+	for i, t := range r.set.Tickets {
+		if err := r.rec.Record(ctx, events.ActorSystem, events.TicketCreated{TicketID: t.ID, Kind: "feature", Title: t.Title,
+			Difficulty: t.Difficulty, Bounty: tickets[i].Bounty, Deps: append([]string{}, t.Deps...),
+			Description: t.Description, AcceptanceCriteria: t.AcceptanceCriteria}); err != nil {
+			return "", genResult{}, err
+		}
 	}
 	agentIDs := make([]string, len(r.popStart))
 	for i, a := range r.popStart {

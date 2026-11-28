@@ -138,7 +138,8 @@ func (g *Generation) runTurn(ctx context.Context, a *attempt, fb []runtime.Feedb
 		return false, "", err
 	}
 	err = g.env.Rec.Record(ctx, events.AgentActor(a.agentID), events.AttemptSubmitted{AttemptID: a.id,
-		Summary: clipRunes(res.Summary, 1000), FilesChanged: len(st.Files), LinesAdded: st.Added, LinesRemoved: st.Removed})
+		Summary: clipRunes(res.Summary, 1000), FilesChanged: len(st.Files), LinesAdded: st.Added, LinesRemoved: st.Removed,
+		BaseCommit: a.wt.Base, HeadCommit: head})
 	return err == nil, "", err
 }
 

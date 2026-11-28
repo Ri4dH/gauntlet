@@ -273,3 +273,37 @@ func (w *Worktree) Apply(ctx context.Context, patch string) error {
 		"apply", "--whitespace=nowarn", "-")
 	return err
 }
+
+// LiveDiff returns the uncommitted changes of the worktree at path against
+// base, including new files, without touching the worktree's own index: it
+// stages into a temporary index file. It is safe to call while an attempt
+// runs in the worktree (for the UI's live diff).
+func (r *Repo) LiveDiff(ctx context.Context, path, base string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	gitDir, err := r.worktreeGitDir(abs)
+	if err != nil {
+		return "", err
+	}
+	baseCommit, err := r.RevParse(ctx, base)
+	if err != nil {
+		return "", err
+	}
+	tmp, err := os.CreateTemp("", "gauntlet-index-*")
+	if err != nil {
+		return "", err
+	}
+	tmp.Close()
+	os.Remove(tmp.Name()) // git creates it; an empty file is not a valid index
+	defer os.Remove(tmp.Name())
+	env := []string{"GIT_INDEX_FILE=" + tmp.Name()}
+	args := []string{"--git-dir=" + gitDir, "--work-tree=" + abs}
+	for _, cmd := range [][]string{{"read-tree", baseCommit}, {"add", "-A", "--", "."}} {
+		if _, err := r.g.runEnv(ctx, abs, nil, env, append(append([]string(nil), args...), cmd...)...); err != nil {
+			return "", err
+		}
+	}
+	return r.g.runEnv(ctx, abs, nil, env, append(args, "diff", "--cached", "--no-color", "--no-ext-diff", "--binary", baseCommit, "--")...)
+}

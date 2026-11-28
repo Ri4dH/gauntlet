@@ -189,3 +189,24 @@ func TestWorktreeApplyIsAtomic(t *testing.T) {
 		t.Fatalf("calc.py = %q", b)
 	}
 }
+
+func TestLiveDiffLeavesTheIndexAlone(t *testing.T) {
+	ctx := context.Background()
+	repo, base := initRepo(t, newGit(t))
+	wt, err := repo.CreateWorktree(ctx, filepath.Join(t.TempDir(), "wt"), "live", base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	indexBefore, _ := os.ReadFile(filepath.Join(wt.GitDir, "index"))
+	os.WriteFile(filepath.Join(wt.Path, "new.txt"), []byte("hello\n"), 0o644)
+	d, err := repo.LiveDiff(ctx, wt.Path, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(d, "+hello") || !strings.Contains(d, "new.txt") {
+		t.Fatalf("live diff = %q", d)
+	}
+	if indexAfter, _ := os.ReadFile(filepath.Join(wt.GitDir, "index")); string(indexAfter) != string(indexBefore) {
+		t.Error("LiveDiff changed the worktree's index")
+	}
+}

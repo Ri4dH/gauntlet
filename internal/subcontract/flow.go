@@ -180,7 +180,7 @@ func (m *Manager) run(ctx context.Context, c Contract, req runtime.SubcontractRe
 	defer cancel()
 	budget := m.o.Market.AttemptBudget(m.o.Ledger.Balance(ledger.AgentAccount(w.AgentID)), w.Price, m.o.Config.BudgetCeiling)
 	if err := m.record(ctx, events.ActorSystem, events.AttemptStarted{AttemptID: subID, TicketID: t.ID, AgentID: w.AgentID,
-		Runtime: m.o.Config.Runtime, BudgetCredits: budget}); err != nil {
+		Runtime: m.o.Config.Runtime, BudgetCredits: budget, BaseCommit: snap}); err != nil {
 		return verdict{outcome: market.SubCancelled, reason: ReasonCancelled}, err
 	}
 	stopped := func(err error) (verdict, error, bool) {
@@ -208,7 +208,7 @@ func (m *Manager) run(ctx context.Context, c Contract, req runtime.SubcontractRe
 	}
 	if st, err := m.o.Repo.DiffStat(ctx, snap, wr.Head); err == nil {
 		if err := m.record(ctx, events.AgentActor(w.AgentID), events.AttemptSubmitted{AttemptID: subID, Summary: wr.Summary,
-			FilesChanged: len(st.Files), LinesAdded: st.Added, LinesRemoved: st.Removed}); err != nil {
+			FilesChanged: len(st.Files), LinesAdded: st.Added, LinesRemoved: st.Removed, BaseCommit: snap, HeadCommit: wr.Head}); err != nil {
 			return verdict{outcome: market.SubCancelled, reason: ReasonCancelled}, err
 		}
 	} else {

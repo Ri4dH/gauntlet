@@ -46,6 +46,11 @@ type RunOptions struct {
 	// provider enabled for fake-* models.
 	LLM llm.Client
 	Log io.Writer
+	// Pause is the Arena pause switch (may be nil).
+	Pause *work.Pause
+	// Started, if set, is called once the run's event store exists, before
+	// the first event, so a server can follow the run live.
+	Started func(runID, dir string, store events.Store, repo *gitx.Repo)
 }
 
 // runner holds the state of one season run.
@@ -345,6 +350,7 @@ func (r *runner) env(gen int) (*work.Env, error) {
 		Judge: r.judge, Repo: r.repo, Runtime: r.runtime, Reviewer: r.reviewer, Subs: r.subs, Stats: r.stats,
 		Bids: r.bidClient, Engine: r.o.Docker, Image: r.image, Limits: r.limits, Roster: r.roster, RNG: r.rng("auction"),
 		Fitness: func(agentID string) int64 { return r.fitness.Of(agentID) },
+		Pause:   r.o.Pause,
 		Cfg: work.Config{MaxParallel: sb.MaxParallel, AttemptTimeout: sb.AttemptTimeout.Std(),
 			AttemptCeiling: ledger.USDToCredits(r.s.Budget.AttemptMaxUSD), MaxRounds: r.s.Evolution.MaxRoundsPerGeneration,
 			GateRetries: r.s.Economy.GateRetries, SeasonCap: ledger.USDToCredits(r.s.Budget.MaxUSD), WorktreeDir: wt, Scratch: scratch},

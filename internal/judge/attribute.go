@@ -178,7 +178,7 @@ func (j *Judge) recordBug(ctx context.Context, commit string, tests []string, di
 		events.EscapedBugDetected{BugID: bugID, Tests: tests, GoodCommit: parent, BadCommit: commit},
 		events.BugAttributed{BugID: bugID, AttemptID: bug.AttemptID, AgentID: bug.AgentID, Commit: commit, Method: bug.Method},
 		events.TicketCreated{TicketID: bug.Fix.ID, Kind: "fix", Title: bug.Fix.Title, Difficulty: bug.Fix.Difficulty,
-			Bounty: bug.Fix.Bounty, Deps: bug.Fix.Deps, SourceBugID: bugID},
+			Bounty: bug.Fix.Bounty, Deps: bug.Fix.Deps, SourceBugID: bugID, Description: bug.Fix.Description},
 	}
 	for _, p := range recs {
 		if err := j.record(ctx, p); err != nil {
