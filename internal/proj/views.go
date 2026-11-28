@@ -247,3 +247,19 @@ func (s *State) Leaderboard(group, scope string) []LeaderRow {
 	})
 	return out
 }
+
+// AgentMetrics returns an agent's metrics within one generation.
+func (s *State) AgentMetrics(agentID string, gen int) Metrics {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if m := s.agentGen[agentID][gen]; m != nil {
+		return m.finish()
+	}
+	return Metrics{}.finish()
+}
+
+// Finish computes the derived rates of summed metrics.
+func (m Metrics) Finish() Metrics { return m.finish() }
+
+// Add sums the counters of o into m (call Finish for the rates).
+func (m *Metrics) Add(o Metrics) { m.add(o) }

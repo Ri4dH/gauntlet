@@ -187,3 +187,8 @@ Every format starts with a provenance block: season, generation, fitness rank, h
 - `skill`: a directory `<name>/SKILL.md` with frontmatter `name` and `description` ("Working style evolved by Gauntlet for <repo>") and the same body as `claude-md`.
 
 Exports must not include anything from the hidden tests or the fixture.
+
+Implementation notes:
+- The provenance block is `#` comment lines in `yaml` and an HTML comment (`<!-- … -->`) in the markdown formats; in `SKILL.md` it follows the frontmatter. The fitness rank is the genome's rank by fitness in the last generation it lived in; the held-out pass rate is "not evaluated" when it never ran.
+- `gauntlet export` searches the runs under the data directory, newest first, unless `--run` names one. `--out` is a directory, or a file path for the single-file formats.
+- `GET /api/genomes/{id}/export` serves the genome from the run the server shows. A skill downloads as `<name>.zip` holding `<name>/SKILL.md`.

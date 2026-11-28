@@ -1,6 +1,4 @@
-// Command gauntlet is the Gauntlet orchestrator. Only the commands of the
-// finished build steps are wired up so far; the others report that they are
-// not implemented yet.
+// Command gauntlet is the Gauntlet orchestrator.
 package main
 
 import (
@@ -39,9 +37,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return serveCmd(args[1:], stdout, stderr)
 	case "workspace":
 		return workspaceCmd(args[1:], stdout, stderr)
-	case "report", "export":
-		fmt.Fprintf(stderr, "gauntlet %s: not implemented yet\n", args[0])
-		return 1
+	case "report":
+		return reportCmd(args[1:], stdout, stderr)
+	case "export":
+		return exportCmd(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "gauntlet: unknown command %q\n", args[0])
 		usage(stderr)
@@ -66,6 +65,10 @@ commands:
          [--config season.yaml] [--listen ADDR] [--auth-token TOKEN] [--start]
   workspace serve                run Workspace mode on your repository, with the UI (needs Docker)
          --config workspace.yaml [--global gauntlet.yaml] [--data-dir DIR] [--listen ADDR]
+  report <run_id>...             write the report (CSV, JSON, report.md, charts/)
+         [--compare <run_id>...] --out DIR [--data-dir DIR]
+  export --genome <id>           export a genome: yaml, claude-md, agents-md or skill
+         --format F [--out PATH] [--run <run_id>] [--data-dir DIR]
 `)
 }
 

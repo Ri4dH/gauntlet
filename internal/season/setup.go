@@ -173,6 +173,12 @@ func (r *runner) setup(ctx context.Context) error {
 		return err
 	}
 	r.dir = filepath.Join(runs, r.runID)
+	// The report reads the economy and population settings from here.
+	if b, err := json.MarshalIndent(s, "", "  "); err == nil {
+		if err := os.WriteFile(filepath.Join(r.dir, "season.json"), b, 0o644); err != nil {
+			return err
+		}
+	}
 
 	if r.store, err = events.OpenSQLite(filepath.Join(r.dir, "events.db")); err != nil {
 		return err

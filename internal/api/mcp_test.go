@@ -78,14 +78,19 @@ func TestMCPEndpoint(t *testing.T) {
 		!strings.Contains(text, "Budget: 10") {
 		t.Errorf("ticket_info: %q", text)
 	}
-	for body, wantErr := range map[string]bool{
-		`{"name":"submit","arguments":{"summary":"done"}}`:                              false,
-		`{"name":"submit","arguments":{"summary":"again"}}`:                             true,
-		`{"name":"submit","arguments":{"summary":"x","extra":1}}`:                       true,
-		`{"name":"subcontract","arguments":{"title":"t"}}`:                              true,
-		`{"name":"rm_rf","arguments":{}}`:                                               true,
-		`{"name":"submit","arguments":{"summary":"` + strings.Repeat("y", 1001) + `"}}`: true,
+	// In order: the second submit must fail because the first succeeded.
+	for _, c := range []struct {
+		body    string
+		wantErr bool
+	}{
+		{`{"name":"submit","arguments":{"summary":"done"}}`, false},
+		{`{"name":"submit","arguments":{"summary":"again"}}`, true},
+		{`{"name":"submit","arguments":{"summary":"x","extra":1}}`, true},
+		{`{"name":"subcontract","arguments":{"title":"t"}}`, true},
+		{`{"name":"rm_rf","arguments":{}}`, true},
+		{`{"name":"submit","arguments":{"summary":"` + strings.Repeat("y", 1001) + `"}}`, true},
 	} {
+		body, wantErr := c.body, c.wantErr
 		_, out := mcpCall(t, m, "POST", mcpToken, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":`+body+`}`)
 		if _, isErr := toolResult(t, out); isErr != wantErr {
 			t.Errorf("%s: isError %v", body, isErr)

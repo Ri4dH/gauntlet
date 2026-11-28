@@ -211,3 +211,10 @@ A `season0.fake.yaml` variant uses the `fake-good`, `fake-sloppy`, `fake-bad`, `
 - Caveats, written automatically: the number of seeds, the number of tickets, and whether the model pool included only small models.
 - The best genome for each arm, with its exported CLAUDE.md inline.
 - Highlights: the 5 biggest escaped bugs, the 5 verified bug claims, and the most profitable subcontract. Each comes with its event sequence numbers so it can be clipped in replay (`?clip=`).
+
+Implementation notes (`internal/report`):
+- Every season run saves its parsed config as `season.json` in the run directory; the setup section reads the economy values from it.
+- "At least 2 of 3 seeds" generalizes to at least two thirds of the seeds, rounded up. A condition against the respawn control compares runs with the same seed. Without respawn runs those conditions do not hold, so the verdict is at most "mixed", and the caveats say so.
+- "Small models only" means every model name matches a small tier (haiku, mini, nano, small, flash, lite, or a parameter count up to 99b); a pool of fake models is reported as a harness test.
+- The biggest escaped bugs are ranked by the clawback they caused, then by the number of failing tests; the most profitable subcontract is the accepted one whose payment minus the subcontractor's token cost is highest. Clip ranges run from the attempt's start (bugs), the review (claims) or the posting (subcontracts) to the deciding event.
+- `agents.csv` has a row for every agent alive when a generation started; `bugs.csv` lists the failing test IDs, which are visible in the report (not to agents).

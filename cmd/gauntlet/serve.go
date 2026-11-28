@@ -16,7 +16,9 @@ import (
 
 	"gauntlet/internal/api"
 	"gauntlet/internal/config"
+	"gauntlet/internal/events"
 	"gauntlet/internal/gitx"
+	"gauntlet/internal/report"
 	"gauntlet/internal/sandbox"
 	"gauntlet/internal/season"
 	"gauntlet/web"
@@ -84,9 +86,10 @@ func serveCmd(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	opts := api.Options{AuthToken: tok, Families: g.ModelFamilies, Colors: familyColors(g), Static: web.Handler()}
-	var ctl *season.Controller
 	var srv *api.Server
+	opts := api.Options{AuthToken: tok, Families: g.ModelFamilies, Colors: familyColors(g), Static: web.Handler(),
+		Exporter: report.StoreExporter{Store: func() events.Store { return sourceStore(srv) }}}
+	var ctl *season.Controller
 	if *replay != "" {
 		srv = api.New(opts)
 		src, closeSrc, err := season.ReplaySource(ctx, git, data, *replay)
@@ -158,6 +161,17 @@ func serveCmd(args []string, stdout, stderr io.Writer) int {
 	defer cancel()
 	_ = hs.Shutdown(sctx)
 	return 0
+}
+
+// sourceStore is the event store of the run the server shows (for exports).
+func sourceStore(srv *api.Server) events.Store {
+	if srv == nil {
+		return nil
+	}
+	if src := srv.Source(); src != nil {
+		return src.Store
+	}
+	return nil
 }
 
 // arenaProxy lets the server be built before the controller that needs it.

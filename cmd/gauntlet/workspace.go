@@ -15,8 +15,10 @@ import (
 
 	"gauntlet/internal/api"
 	"gauntlet/internal/config"
+	"gauntlet/internal/events"
 	"gauntlet/internal/gitx"
 	"gauntlet/internal/proj"
+	"gauntlet/internal/report"
 	"gauntlet/internal/sandbox"
 	"gauntlet/internal/workspace"
 	"gauntlet/web"
@@ -97,8 +99,9 @@ func workspaceCmd(args []string, stdout, stderr io.Writer) int {
 	defer r.Close()
 	state := proj.New()
 	go proj.Follow(ctx, r.Store(), state)
-	srv := api.New(api.Options{AuthToken: tok, Families: g.ModelFamilies, Colors: familyColors(g), Workspace: r,
-		Banner: r.Banner, Static: web.Handler()})
+	var srv *api.Server
+	srv = api.New(api.Options{AuthToken: tok, Families: g.ModelFamilies, Colors: familyColors(g), Workspace: r,
+		Banner: r.Banner, Static: web.Handler(), Exporter: report.StoreExporter{Store: func() events.Store { return sourceStore(srv) }}})
 	srv.SetSource(&api.Source{RunID: r.ID(), Store: r.Store(), State: state, Repo: r.Repo(), RunDir: r.Dir(),
 		CapUSD: r.CapUSD(), Arm: "workspace", Season: r.ID()})
 
